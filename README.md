@@ -1,0 +1,80 @@
+# Eink Fleet
+
+Quản lý nhiều màn hình Eink Clock (dòng `EINK-Vxxx-42000`, 4.2 inch 400×300 đen/trắng/đỏ, chip Renesas DA14585) từ máy tính Windows qua Bluetooth LE, thay cho app điện thoại.
+
+Mỗi thiết bị có 5 ô nội dung (Slot 1–5). Ứng dụng gán nội dung cho từng ô, tự vẽ lại và gửi theo lịch.
+
+## Chức năng
+
+- **Danh mục thiết bị:** quét Bluetooth, thêm thiết bị, đặt tên gợi nhớ, mã máy và ghi chú.
+- **Nội dung theo từng ô:**
+  - Ảnh tĩnh (JPG, PNG, HEIC…), tự chuyển sang đen/trắng/đỏ.
+  - Bảng giá sản phẩm: tên, mã, nhãn hàng, bảo hành, giá gồm VAT, logo nhóm sản phẩm. Dữ liệu nhập từ CSV/Excel theo mã máy.
+  - Mức dùng Claude Code: token và số lượt trong 5 giờ, hôm nay, 7 ngày, tính từ nhật ký cục bộ `~/.claude/projects` (không phải % quota chính thức).
+- **Lịch cập nhật:** mỗi ô có chu kỳ riêng; nội dung không đổi thì không gửi lại để đỡ hao màn eink.
+- **Điều khiển thiết bị:** đặt giờ, đọc trạng thái, chuyển màn hình, đặt thời lượng xoay vòng.
+- **MCP:** máy chủ MCP để Claude điều khiển cả hệ thống.
+- **Web Bluetooth:** `web/webbluetooth.html` là trang đơn lẻ điều khiển một thiết bị ngay trong Chrome/Edge, không cần cài gì.
+
+## Cài đặt và chạy
+
+Cần Windows 10/11 có Bluetooth và Python 3.12 trở lên.
+
+```powershell
+.\start.ps1
+```
+
+Lần đầu script tạo môi trường ảo và cài thư viện, sau đó mở `http://127.0.0.1:8765`. Ứng dụng chỉ nghe trên máy cục bộ.
+
+Thiết bị chỉ nhận một kết nối Bluetooth: hãy đóng app điện thoại trước khi quét hoặc gửi.
+
+## Bảng giá
+
+File CSV hoặc `.xlsx`, dòng đầu là tên cột (xem `samples/bang-gia-mau.csv`):
+
+| Cột | Bắt buộc | Ghi chú |
+|---|---|---|
+| Mã máy | có | Trùng với mã máy của thiết bị trong danh mục |
+| Tên | có | Tên sản phẩm |
+| Mã | | Mã sản phẩm |
+| Nhãn hàng | | |
+| Nhóm | | Nhóm sản phẩm, dùng để chọn logo |
+| Bảo hành | | Ví dụ `24 tháng` |
+| Giá | | Giá chưa VAT |
+| VAT | | Phần trăm, ví dụ `10` |
+| Giá gồm VAT | | Nếu có thì dùng thẳng, không tính lại |
+
+Giá hiển thị trên thẻ là giá đã gồm VAT: `Giá × (1 + VAT/100)`.
+
+Logo tải lên theo tên nhóm hoặc nhãn hàng trong hộp thoại **Bảng giá**. Thẻ giá ưu tiên logo của nhóm, không có thì dùng logo nhãn hàng.
+
+## Dùng với Claude (MCP)
+
+Bật ứng dụng trước, rồi khai báo máy chủ MCP như `mcp.example.json` (sửa đường dẫn cho đúng máy). Các công cụ chính: `list_devices`, `scan_devices`, `add_device`, `update_device`, `set_slot_content`, `send_slot`, `show_screen`, `sync_time`, `set_screen_durations`, `import_price_list`, `set_group_logo`, `get_price_list`.
+
+## Cấu trúc
+
+| Đường dẫn | Nội dung |
+|---|---|
+| `eink/protocol.py` | Khung lệnh và định dạng bố cục màn hình |
+| `eink/ble.py` | Kết nối và gửi dữ liệu qua BLE (bleak) |
+| `eink/render.py` | Chuyển ảnh sang 3 màu |
+| `eink/sources.py` | Các nguồn nội dung |
+| `eink/prices.py` | Nhập và lưu bảng giá, logo |
+| `eink/claude_usage.py` | Đọc mức dùng Claude Code |
+| `eink/server.py` | Máy chủ web, lịch cập nhật |
+| `eink/mcp_server.py` | Máy chủ MCP |
+| `web/` | Giao diện |
+| `PROTOCOL.md` | Mô tả giao thức BLE |
+| `data/` | Dữ liệu riêng của máy (thiết bị, ảnh, bảng giá); không đưa vào git |
+
+## Lưu ý
+
+- Gửi một ô mất khoảng 20 giây và ghi đè nội dung cũ của ô đó. Thiết bị có thể rớt kết nối trong lúc vẽ lại màn hình.
+- Chu kỳ tự cập nhật tối thiểu 10 phút.
+- Ứng dụng không hỗ trợ cập nhật firmware hay khôi phục cài đặt gốc.
+- Giao thức được tìm hiểu để dùng với thiết bị của chính mình; dự án không liên quan tới nhà sản xuất.
+
+## Giấy phép
+
+MIT, xem [LICENSE](LICENSE).

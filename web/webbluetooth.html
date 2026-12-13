@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Điều khiển Eink Clock</title>
+<style>
+  :root { --bg:#f6f5f1; --card:#fff; --ink:#1d1d1b; --mute:#6b6a66; --line:#dcdad3; --acc:#b3261e; --ok:#1b6e3c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; }
+  header h1 { font-size:17px; margin:0; flex:1; }
+  #state { font-size:13px; color:var(--mute); }
+  #state.on { color:var(--ok); font-weight:600; }
+  main { max-width:1080px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(330px,1fr)); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  section.wide { grid-column:1/-1; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  p.note { margin:6px 0 0; font-size:13px; color:var(--mute); }
+  button { font:inherit; padding:7px 14px; border-radius:7px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input[type=number], input[type=time], input[type=text], select { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
+  input[type=number] { width:74px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:8px 0; }
+  .row label { font-size:14px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  td, th { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { font-weight:600; color:var(--mute); font-size:13px; }
+  canvas { image-rendering:pixelated; border:1px solid var(--line); background:#fff; width:100%; max-width:600px; aspect-ratio:4/3; }
+  progress { width:100%; height:10px; }
+  #log { font:12px/1.45 Consolas, monospace; background:#1d1d1b; color:#e8e6df; padding:10px; border-radius:8px; height:220px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+  .imgwrap { display:grid; gap:16px; grid-template-columns:minmax(260px,600px) 1fr; }
+  @media (max-width:800px){ .imgwrap { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Điều khiển Eink Clock (EINK-V113-42000)</h1>
+  <span id="state">Chưa kết nối</span>
+  <button id="btnConnect" class="primary">Kết nối</button>
+</header>
+<main>
+  <section>
+    <h2>Thời gian</h2>
+    <div class="row"><button id="btnTime" data-need>Đặt giờ theo máy tính</button></div>
+    <p class="note">Gửi giờ, phút, giây, ngày, tháng, năm hiện tại của laptop.</p>
+  </section>
+
+  <section>
+    <h2>Trạng thái thiết bị</h2>
+    <div class="row"><button id="btnStatus" data-need>Đọc lại</button></div>
+    <div id="status" class="note">Chưa có dữ liệu.</div>
+  </section>
+
+  <section class="wide">
+    <h2>Các màn hình</h2>
+    <table id="screens"><thead><tr><th>Màn hình</th><th>Bật</th><th>Thời gian hiển thị (phút)</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row"><button id="btnScreens" data-need class="primary">Lưu thời lượng</button></div>
+    <p class="note">Đồng hồ tự xoay vòng giữa các màn hình đang bật. 0 phút nghĩa là tắt. Thiết bị 4.2 inch dùng mặt mặc định 1 và 5 ô tự thiết kế.</p>
+  </section>
+
+  <section class="wide">
+    <h2>Gửi ảnh lên màn hình (400 × 300)</h2>
+    <div class="imgwrap">
+      <div>
+        <canvas id="preview" width="400" height="300"></canvas>
+        <progress id="prog" value="0" max="1" hidden></progress>
+      </div>
+      <div>
+        <div class="row"><input type="file" id="file" accept="image/*"></div>
+        <div class="row">
+          <label>Màu <select id="mode"><option value="bwr">Đen / trắng / đỏ</option><option value="bw">Đen / trắng</option></select></label>
+          <label>Căn ảnh <select id="fit"><option value="cover">Lấp đầy (cắt mép)</option><option value="contain">Vừa khung (viền trắng)</option></select></label>
+        </div>
+        <div class="row">
+          <label>Xử lý <select id="dither"><option value="fs">Khuếch tán (ảnh chụp)</option><option value="none">Ngưỡng cứng (chữ, logo)</option></select></label>
+          <label>Độ sáng <input type="range" id="bright" min="-100" max="100" value="0"></label>
+        </div>
+        <div class="row">
+          <label>Ô lưu <select id="slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select></label>
+          <label><input type="checkbox" id="showAfter" checked> Chuyển sang ô này sau khi gửi</label>
+        </div>
+        <div class="row"><button id="btnUpload" data-need class="primary">Gửi ảnh</button></div>
+        <p class="note" id="imgInfo">Chọn một ảnh để xem trước. Ảnh ghi đè bố cục đang lưu trong ô đã chọn.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wide">
+    <h2>Nhật ký</h2>
+    <div class="row">
+      <input type="text" id="raw" placeholder="Lệnh hex, ví dụ 20 07 08 05 AF" style="flex:1;min-width:220px">
+      <button id="btnRaw" data-need>Gửi lệnh thô</button>
+    </div>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+const SERVICE = 'afdbecdd-1234-abcd-2007-aabbccddeeff';
+const SERVICE_ALT = 'afdb0001-1234-abcd-2007-aabbccddeeff';
+const CHAR = '772ae377-b3d2-4f8e-4042-5481d121199c';
+const W = 400, H = 300;
+const SCREEN_NAMES = ['Mặt mặc định 1','Mặt mặc định 2','Mặt mặc định 3','Mặt mặc định 4','Mặt mặc định 5','Tự thiết kế Slot 1','Tự thiết kế Slot 2','Tự thiết kế Slot 3','Tự thiết kế Slot 4','Tự thiết kế Slot 5'];
+const HIDDEN_ON_420 = [1,2,3,4];
+
+const $ = id => document.getElementById(id);
+let device = null, ch = null, busy = false, planes = null;
+let durations = [5,0,0,0,0,5,5,0,0,0];
+
+const hex = b => Array.from(b, x => x.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function log(msg) {
+  const el = $('log'), t = new Date().toLocaleTimeString('vi-VN', {hour12:false});
+  el.textContent += `[${t}] ${msg}\n`; el.scrollTop = el.scrollHeight;
+}
+function setConnected(on) {
+  $('state').textContent = on ? 'Đã kết nối: ' + device.name : 'Chưa kết nối';
+  $('state').className = on ? 'on' : '';
+  $('btnConnect').textContent = on ? 'Ngắt kết nối' : 'Kết nối';
+  document.querySelectorAll('[data-need]').forEach(b => b.disabled = !on || busy);
+}
+function setBusy(b) { busy = b; setConnected(!!ch); }
+
+async function write(bytes) {
+  await ch.writeValueWithResponse(Uint8Array.from(bytes));
+}
+async function send(bytes, label) {
+  if (!ch) return;
+  setBusy(true);
+  try { await write(bytes); log(`→ ${label}: ${hex(bytes)}`); }
+  catch (e) { log(`Lỗi gửi ${label}: ${e.message}`); }
+  finally { setBusy(false); }
+}
+const frame = (cmd, ...payload) => [0x20, 0x07, cmd, ...payload, 0xAF];
+function timeFrame(cmd) {
+  const n = new Date();
+  return frame(cmd, n.getHours(), n.getMinutes(), n.getSeconds(), n.getDate(), n.getMonth() + 1, n.getFullYear() % 100);
+}
+
+async function connect() {
+  if (!navigator.bluetooth) { log('Trình duyệt này không hỗ trợ Web Bluetooth. Hãy dùng Chrome hoặc Edge.'); return; }
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'EINK-' }, { namePrefix: 'IOT47-' }], optionalServices: [SERVICE, SERVICE_ALT] });
+    device.addEventListener('gattserverdisconnected', () => { ch = null; setConnected(false); log('Đã ngắt kết nối.'); });
+    log('Đang kết nối ' + device.name + '…');
+    const gatt = await device.gatt.connect();
+    let svc;
+    try { svc = await gatt.getPrimaryService(SERVICE); } catch { svc = await gatt.getPrimaryService(SERVICE_ALT); }
+    ch = await svc.getCharacteristic(CHAR);
+    ch.addEventListener('characteristicvaluechanged', e => onData(new Uint8Array(e.target.value.buffer)));
+    await ch.startNotifications();
+    setConnected(true);
+    log('Đã kết nối.');
+    await sleep(300);
+    await send(timeFrame(0x09), 'Đồng bộ giờ khi kết nối');
+  } catch (e) { log('Kết nối thất bại: ' + e.message); }
+}
+
+function onData(d) {
+  log(`← (${d.length} byte) ${hex(d)}`);
+  if (d.length < 27) return;
+  const p2 = n => String(n).padStart(2, '0');
+  const mac = Array.from(d.slice(0, 6), x => x.toString(16).padStart(2, '0').toUpperCase()).join(':');
+  durations = Array.from(d.slice(13, 23));
+  renderScreens();
+  const modes = ['Màn hình ngủ', 'Slot 1', 'Slot 2'];
+  const rows = [
+    ['Địa chỉ', mac],
+    ['Giờ ngủ', `${p2(d[6])}:${p2(d[7])} – ${p2(d[8])}:${p2(d[9])} (${modes[d[10]] ?? d[10]})`],
+    ['Hiệu chỉnh giờ', ['Không', '+1 phút', '−1 phút'][d[11]] + ` / chu kỳ ${d[12]}`],
+    ['Đếm lùi / đếm tiến (ngày)', `${(d[23] << 8) | d[24]} / ${(d[25] << 8) | d[26]}`],
+  ];
+  if (d.length >= 28) rows.push(['Làm mới toàn màn sau mỗi', d[27] + ' phút']);
+  if (d.length >= 30) rows.push(['Báo thức', `${p2(d[28])}:${p2(d[29])}`]);
+  $('status').innerHTML = '<table>' + rows.map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('') + '</table>';
+}
+
+function renderScreens() {
+  const tb = $('screens').tBodies[0]; tb.innerHTML = '';
+  durations.forEach((v, i) => {
+    if (HIDDEN_ON_420.includes(i)) return;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${SCREEN_NAMES[i]}</td>
+      <td><input type="checkbox" ${v > 0 ? 'checked' : ''}></td>
+      <td><input type="number" min="0" max="250" value="${v}"></td>
+      <td><button data-need>Hiện ngay</button></td>`;
+    const [cb, num, btn] = [tr.querySelector('input[type=checkbox]'), tr.querySelector('input[type=number]'), tr.querySelector('button')];
+    cb.onchange = () => { durations[i] = cb.checked ? (durations[i] || 5) : 0; num.value = durations[i]; };
+    num.onchange = () => { durations[i] = Math.max(0, Math.min(250, +num.value || 0)); num.value = durations[i]; cb.checked = durations[i] > 0; };
+    btn.onclick = () => send(frame(0x08, i), 'Hiện ' + SCREEN_NAMES[i]);
+    btn.disabled = !ch || busy;
+    tb.appendChild(tr);
+  });
+}
+
+/* ---------- Ảnh ---------- */
+let srcImg = null;
+function processImage() {
+  if (!srcImg) return;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  const cover = $('fit').value === 'cover';
+  const s = cover ? Math.max(W / srcImg.width, H / srcImg.height) : Math.min(W / srcImg.width, H / srcImg.height);
+  const dw = srcImg.width * s, dh = srcImg.height * s;
+  g.drawImage(srcImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  const id = g.getImageData(0, 0, W, H), px = id.data;
+  const bright = +$('bright').value * 1.2, useRed = $('mode').value === 'bwr', fs = $('dither').value === 'fs';
+  const buf = new Float32Array(W * H * 3);
+  for (let i = 0; i < W * H; i++) for (let k = 0; k < 3; k++) buf[i * 3 + k] = px[i * 4 + k] + bright;
+  const pal = useRed ? [[255,255,255],[0,0,0],[255,0,0]] : [[255,255,255],[0,0,0]];
+  const black = new Uint8Array(W * H / 8), red = new Uint8Array(W * H / 8);
+  let nRed = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, r = buf[i*3], gg = buf[i*3+1], b = buf[i*3+2];
+    let best = 0, bd = Infinity;
+    pal.forEach((p, k) => { const d = (r-p[0])**2 * 0.3 + (gg-p[1])**2 * 0.59 + (b-p[2])**2 * 0.11; if (d < bd) { bd = d; best = k; } });
+    const p = pal[best];
+    if (best === 1) black[i >> 3] |= 1 << (i & 7);
+    if (best === 2) { red[i >> 3] |= 1 << (i & 7); nRed++; }
+    px[i*4] = p[0]; px[i*4+1] = p[1]; px[i*4+2] = p[2]; px[i*4+3] = 255;
+    if (fs) {
+      const e = [r - p[0], gg - p[1], b - p[2]];
+      const add = (xx, yy, f) => { if (xx >= 0 && xx < W && yy < H) { const j = (yy * W + xx) * 3; buf[j] += e[0]*f; buf[j+1] += e[1]*f; buf[j+2] += e[2]*f; } };
+      add(x+1, y, 7/16); add(x-1, y+1, 3/16); add(x, y+1, 5/16); add(x+1, y+1, 1/16);
+    }
+  }
+  $('preview').getContext('2d').putImageData(id, 0, 0);
+  planes = { black, red: nRed ? red : null };
+  $('imgInfo').textContent = `Dữ liệu gửi: ${buildBlob().length.toLocaleString('vi-VN')} byte` + (nRed ? ' (hai lớp đen và đỏ).' : ' (một lớp đen).');
+}
+
+function buildBlob() {
+  const out = [];
+  const u8 = v => out.push(v & 0xFF), i16 = v => { out.push(v & 0xFF, (v >> 8) & 0xFF); };
+  out.push(0x45, 0x49, 0x4E, 0x4B);       // "EINK"
+  u8(2); i16(W); i16(H); u8(0);           // phiên bản, rộng, cao, không xoay dọc
+  const objs = [[1, planes.black]]; if (planes.red) objs.push([2, planes.red]);
+  u8(objs.length);
+  for (const [color, data] of objs) {
+    u8(4); i16(11 + data.length);         // loại 4 = ảnh, độ dài phần thân
+    i16(0); i16(0); i16(W); i16(H); u8(color); i16(data.length);
+    for (const b of data) out.push(b);
+  }
+  return Uint8Array.from(out);
+}
+
+async function upload() {
+  if (!planes) { log('Chưa chọn ảnh.'); return; }
+  const blob = buildBlob(), slot = +$('slot').value;
+  if (blob.length > 65535) { log('Dữ liệu quá lớn.'); return; }
+  setBusy(true);
+  const pr = $('prog'); pr.hidden = false; pr.max = blob.length; pr.value = 0;
+  try {
+    const head = [0x20, 0x07, 0x01, slot - 1, blob.length & 0xFF, blob.length >> 8, 0xAF];
+    await write(head); log(`→ Bắt đầu tải vào Slot ${slot}: ${hex(head)}`);
+    await sleep(600);   // app gốc chờ 500 ms; chờ ngắn hơn thì thiết bị mất dữ liệu đầu và hiện trắng
+    const t0 = performance.now();
+    for (let i = 0; i < blob.length; i += 128) {
+      await write(blob.subarray(i, Math.min(i + 128, blob.length)));
+      pr.value = i + 128;
+      await sleep(8);
+    }
+    log(`Đã gửi ${blob.length} byte trong ${((performance.now() - t0) / 1000).toFixed(1)} giây.`);
+    if ($('showAfter').checked) {
+      await sleep(1500);
+      const f = frame(0x08, 5 + slot - 1);
+      try { await write(f); log(`→ Hiện Slot ${slot}: ${hex(f)}`); }
+      catch { log('Thiết bị đang vẽ lại màn hình nên tạm ngắt kết nối; ảnh vẫn được lưu. Bấm "Kết nối" lại sau khoảng 20 giây.'); }
+    }
+  } catch (e) { log('Lỗi khi gửi ảnh: ' + e.message); }
+  finally { pr.hidden = true; setBusy(false); }
+}
+
+$('btnConnect').onclick = () => (device && device.gatt.connected) ? device.gatt.disconnect() : connect();
+$('btnTime').onclick = () => send(timeFrame(0x02), 'Đặt giờ');
+$('btnStatus').onclick = () => send(timeFrame(0x09), 'Đọc trạng thái');
+$('btnScreens').onclick = () => send(frame(0x07, ...durations), 'Lưu thời lượng màn hình');
+$('btnUpload').onclick = upload;
+$('btnRaw').onclick = () => {
+  const b = ($('raw').value.match(/[0-9a-fA-F]{2}/g) || []).map(x => parseInt(x, 16));
+  if (b.length) send(b, 'Lệnh thô');
+};
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(); img.onload = () => { srcImg = img; processImage(); }; img.src = URL.createObjectURL(f);
+};
+['mode', 'fit', 'dither', 'bright'].forEach(id => $(id).oninput = processImage);
+renderScreens(); setConnected(false);
+log('Sẵn sàng. Bấm "Kết nối" và chọn thiết bị EINK-…');
+</script>
+</body>
+</html>

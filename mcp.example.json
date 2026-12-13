@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "eink-fleet": {
+      "command": "C:\\Claude\\eink-control\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "eink.mcp_server"],
+      "cwd": "C:\\Claude\\eink-control"
+    }
+  }
+}

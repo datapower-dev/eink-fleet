@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eink Fleet</title>
+<style>
+  :root { --bg:#f6f5f1; --card:#fff; --ink:#1d1d1b; --mute:#6b6a66; --line:#dcdad3; --acc:#b3261e; --ok:#1b6e3c; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:15px/1.5 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  main { max-width:1180px; margin:0 auto; padding:20px 24px 60px; }
+  button { font:inherit; padding:6px 13px; border-radius:7px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  button.danger { color:var(--acc); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input, select { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  input[type=number] { width:70px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:18px; }
+  .head { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .head input.label { font-size:17px; font-weight:600; border-color:transparent; padding-left:0; min-width:220px; }
+  .head input.label:hover, .head input.label:focus { border-color:var(--line); padding-left:8px; }
+  .meta { color:var(--mute); font-size:13px; }
+  .spacer { flex:1; }
+  .job { margin:10px 0 0; font-size:13px; }
+  .job.err { color:var(--acc); }
+  .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin-top:4px; }
+  .bar i { display:block; height:100%; background:var(--ink); }
+  details { margin-top:12px; }
+  summary { cursor:pointer; font-weight:600; }
+  .slots { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); margin-top:12px; }
+  .slot { border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .slot h3 { margin:0 0 8px; font-size:14px; display:flex; justify-content:space-between; }
+  .slot img, .slot .empty { width:100%; aspect-ratio:4/3; border:1px solid var(--line); background:#fff; image-rendering:pixelated; display:block; }
+  .slot .empty { display:grid; place-items:center; color:var(--mute); font-size:13px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; font-size:14px; }
+  table { border-collapse:collapse; font-size:14px; }
+  td, th { padding:4px 10px 4px 0; text-align:left; }
+  th { color:var(--mute); font-weight:600; font-size:13px; }
+  #log { font:12px/1.45 Consolas, monospace; background:#1d1d1b; color:#e8e6df; padding:10px; border-radius:8px; max-height:220px; overflow:auto; white-space:pre-wrap; }
+  dialog { border:1px solid var(--line); border-radius:10px; padding:18px; min-width:420px; }
+  dialog::backdrop { background:rgba(0,0,0,.3); }
+  .found { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:8px; display:none; z-index:9; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Eink Fleet — danh mục thiết bị</h1>
+  <button id="btnPrices">Bảng giá</button>
+  <button id="btnScan" class="primary">Quét tìm thiết bị</button>
+</header>
+<main>
+  <div id="devices"></div>
+  <div class="card"><b>Nhật ký</b><div id="log" style="margin-top:8px"></div></div>
+</main>
+<dialog id="dlg">
+  <b>Thiết bị tìm thấy</b>
+  <div id="found" style="margin:10px 0"></div>
+  <div style="text-align:right"><button onclick="dlg.close()">Đóng</button></div>
+</dialog>
+<dialog id="dlgPrices" style="min-width:560px;max-width:720px">
+  <b>Bảng giá sản phẩm</b>
+  <p class="meta">File CSV hoặc Excel (.xlsx) với các cột: <b>Mã máy</b>, <b>Tên</b>, Mã, Nhãn hàng, Nhóm, Bảo hành, Giá, VAT. "Giá" là giá chưa VAT và "VAT" là phần trăm; nếu file có cột "Giá gồm VAT" thì dùng thẳng cột đó. Mã máy phải trùng với mã máy trong danh mục thiết bị.</p>
+  <div class="row"><input type="file" id="priceFile" accept=".csv,.xlsx,.txt"></div>
+  <div class="row">
+    <label>Gán bảng giá vào <select id="priceSlot"><option value="">(không tự gán)</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select> của các máy khớp mã</label>
+  </div>
+  <div class="row"><label><input type="checkbox" id="priceMerge"> Giữ các dòng cũ không có trong file</label></div>
+  <div class="row"><button id="btnImport" class="primary">Nhập file</button><span class="meta" id="priceCount"></span></div>
+  <div id="priceResult" class="meta" style="margin-top:8px"></div>
+  <div style="margin-top:14px"><b>Logo nhóm sản phẩm và nhãn hàng</b>
+    <p class="meta">Logo hiện ở góc phải thẻ giá. Ưu tiên logo của nhóm, không có thì dùng logo nhãn hàng. Nên dùng ảnh đen trắng nền trắng.</p>
+    <div id="groupList"></div></div>
+  <div style="text-align:right;margin-top:10px"><button onclick="dlgPrices.close()">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let state = null, editing = false;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500); }
+async function api(method, url, body, raw) {
+  const opt = { method, headers: {} };
+  if (body instanceof FormData) opt.body = body;
+  else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers['Content-Type'] = 'application/json'; }
+  const r = await fetch(url, opt);
+  if (!r.ok) { const t = await r.text(); toast(t.replace(/^\d+: /, '')); throw new Error(t); }
+  return raw ? r : r.json();
+}
+
+async function refresh(force) {
+  try { state = await api('GET', '/api/state'); } catch { return; }
+  if (!editing || force) render();
+  else updateJobs();
+  $('#log').textContent = state.log.map(l => `[${l.t}] ${l.device ? l.device + ': ' : ''}${l.msg}`).join('\n');
+}
+
+function jobHtml(j) {
+  if (!j) return '';
+  if (j.error) return `<div class="job err">${esc(j.title)}: ${esc(j.error)}</div>`;
+  if (!j.running) return `<div class="job" style="color:var(--ok)">${esc(j.title)}: xong</div>`;
+  return `<div class="job">${esc(j.title)} — ${esc(j.step)}<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div></div>`;
+}
+function updateJobs() {
+  for (const d of state.devices) {
+    const el = document.getElementById('job-' + d.id);
+    if (el) el.innerHTML = jobHtml(d.job);
+    document.querySelectorAll(`[data-dev="${d.id}"] [data-ble]`).forEach(b => b.disabled = !!(d.job && d.job.running));
+  }
+}
+
+function slotHtml(d, n) {
+  const c = (d.slots || {})[n] || {};
+  const sent = (d.sent || {})[n];
+  const opts = ['<option value="">(trống)</option>'].concat(Object.entries(state.sources).map(([k, v]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${esc(v)}</option>`)).join('');
+  const imgs = state.images.map(f => `<option ${c.file === f ? 'selected' : ''}>${esc(f)}</option>`).join('');
+  const prev = c.type ? `<img src="/api/devices/${d.id}/slots/${n}/preview.png?t=${Date.now()}" alt="Xem trước">` : '<div class="empty">Chưa gán nội dung</div>';
+  return `<div class="slot" data-slot="${n}">
+    <h3><span>Slot ${n}</span><span class="meta">${sent ? 'gửi lúc ' + new Date(sent.time * 1000).toLocaleString('vi-VN') : 'chưa gửi'}</span></h3>
+    ${prev}
+    <div class="row"><label>Nội dung <select class="f-type">${opts}</select></label></div>
+    <div class="row f-image" ${c.type === 'image' ? '' : 'hidden'}>
+      <select class="f-file"><option value="">(chọn ảnh)</option>${imgs}</select>
+      <label style="cursor:pointer;text-decoration:underline">Tải ảnh lên<input type="file" class="f-upload" accept="image/*,.heic" hidden></label>
+      <select class="f-fit"><option value="cover" ${c.fit !== 'contain' ? 'selected' : ''}>Lấp đầy</option><option value="contain" ${c.fit === 'contain' ? 'selected' : ''}>Vừa khung</option></select>
+      <select class="f-mode"><option value="bwr" ${c.mode !== 'bw' ? 'selected' : ''}>Đen/trắng/đỏ</option><option value="bw" ${c.mode === 'bw' ? 'selected' : ''}>Đen/trắng</option></select>
+      <label><input type="checkbox" class="f-dither" ${c.dither === false ? '' : 'checked'}> Khuếch tán</label>
+      <label>Sáng <input type="number" class="f-bright" step="0.1" min="0.3" max="2.5" value="${c.brightness ?? 1}"></label>
+      <label>Tương phản <input type="number" class="f-contrast" step="0.1" min="0.3" max="2.5" value="${c.contrast ?? 1}"></label>
+    </div>
+    <div class="row f-claude" ${c.type === 'claude_usage' ? '' : 'hidden'}>
+      <label>Tài khoản <input class="f-account" value="${esc(c.account || '')}" placeholder="tên hoặc email" style="width:190px"></label>
+      <span class="meta">4 chữ cái đầu sẽ hiện trên tiêu đề</span>
+    </div>
+    <div class="row">
+      <label>Tự cập nhật mỗi <input type="number" class="f-interval" min="0" max="1440" value="${c.interval_min || 0}"> phút</label>
+      <span class="meta">(0 = không tự gửi, tối thiểu ${state.min_interval})</span>
+    </div>
+    <div class="row"><label><input type="checkbox" class="f-show" ${c.show_after ? 'checked' : ''}> Chuyển sang ô này mỗi lần tự cập nhật</label></div>
+    <div class="row">
+      <button class="b-save">Lưu</button>
+      <button class="b-send primary" data-ble>Gửi ngay</button>
+      <button class="b-show" data-ble>Hiện ô này</button>
+    </div>
+  </div>`;
+}
+
+function deviceHtml(d) {
+  const st = d.status, m = d.model;
+  const seen = d.last_seen ? 'kết nối cuối ' + new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa kết nối lần nào';
+  const shown = [0, 5, 6, 7, 8, 9].filter(i => m.width === 400 || true);
+  const dur = st ? `<table><tr>${shown.map(i => `<th>${esc(state.screens[i])}</th>`).join('')}</tr>
+      <tr>${shown.map(i => `<td><input type="number" class="f-dur" data-i="${i}" min="0" max="250" value="${st.durations[i]}"></td>`).join('')}</tr></table>
+      <div class="row"><button class="b-dur" data-ble>Lưu thời lượng</button><span class="meta">Số phút mỗi màn hình hiển thị khi xoay vòng; 0 = tắt.</span></div>
+      <div class="meta" style="margin-top:6px">Giờ ngủ ${st.sleep_start}–${st.sleep_end} · báo thức ${st.alarm ?? '--'} · làm mới toàn màn mỗi ${st.refresh_minutes ?? '?'} phút</div>`
+    : '<div class="meta">Bấm "Đọc trạng thái" để tải cài đặt từ thiết bị.</div>';
+  return `<div class="card" data-dev="${d.id}">
+    <div class="head">
+      <input class="label" value="${esc(d.label)}" title="Tên gợi nhớ">
+      <label class="meta">Mã máy <input class="code" value="${esc(d.code)}" style="width:110px"></label>
+      <span class="meta">${esc(d.name)} · ${d.address} · ${m.width}×${m.height} · firmware ${m.firmware} · ${seen}</span>
+      <span class="spacer"></span>
+      <button class="b-time" data-ble>Đặt giờ</button>
+      <button class="b-status" data-ble>Đọc trạng thái</button>
+      <button class="b-del danger">Xoá</button>
+    </div>
+    <div class="row"><input class="note" placeholder="Ghi chú (vị trí, người dùng…)" value="${esc(d.note)}" style="flex:1"></div>
+    <div id="job-${d.id}">${jobHtml(d.job)}</div>
+    <details open><summary>Nội dung các ô</summary><div class="slots">${[1,2,3,4,5].map(n => slotHtml(d, String(n))).join('')}</div></details>
+    <details><summary>Thời lượng màn hình và cài đặt</summary><div style="margin-top:10px">${dur}</div></details>
+  </div>`;
+}
+
+function render() {
+  const root = $('#devices');
+  if (!state.devices.length) { root.innerHTML = '<div class="card">Chưa có thiết bị nào. Bấm <b>Quét tìm thiết bị</b> để thêm.</div>'; return; }
+  const open = {}; root.querySelectorAll('.card').forEach(c => open[c.dataset.dev] = [...c.querySelectorAll('details')].map(x => x.open));
+  root.innerHTML = state.devices.map(deviceHtml).join('');
+  root.querySelectorAll('.card').forEach(c => { (open[c.dataset.dev] || []).forEach((o, i) => { const x = c.querySelectorAll('details')[i]; if (x) x.open = o; }); });
+  updateJobs();
+}
+
+function slotCfg(el) {
+  const type = el.querySelector('.f-type').value;
+  if (!type) return null;
+  const cfg = { type, interval_min: +el.querySelector('.f-interval').value || 0, show_after: el.querySelector('.f-show').checked };
+  if (type === 'image') Object.assign(cfg, {
+    file: el.querySelector('.f-file').value, fit: el.querySelector('.f-fit').value, mode: el.querySelector('.f-mode').value,
+    dither: el.querySelector('.f-dither').checked, brightness: +el.querySelector('.f-bright').value || 1, contrast: +el.querySelector('.f-contrast').value || 1,
+  });
+  if (type === 'claude_usage') cfg.account = el.querySelector('.f-account').value.trim();
+  return cfg;
+}
+
+document.addEventListener('focusin', e => { if (e.target.closest('#devices') && e.target.matches('input,select')) editing = true; });
+document.addEventListener('focusout', () => { editing = false; });
+
+document.addEventListener('change', async e => {
+  const card = e.target.closest('.card[data-dev]'); if (!card) return;
+  const id = card.dataset.dev, slot = e.target.closest('.slot');
+  if (e.target.matches('.label, .note, .code')) { try { await api('PATCH', `/api/devices/${id}`, { label: card.querySelector('.label').value, note: card.querySelector('.note').value, code: card.querySelector('.code').value }); } catch {} editing = false; refresh(true); return; }
+  if (e.target.matches('.f-type')) { slot.querySelector('.f-image').hidden = e.target.value !== 'image'; slot.querySelector('.f-claude').hidden = e.target.value !== 'claude_usage'; }
+  if (e.target.matches('.f-upload') && e.target.files[0]) {
+    const fd = new FormData(); fd.append('file', e.target.files[0]);
+    const r = await api('POST', '/api/images', fd);
+    const sel = slot.querySelector('.f-file'); sel.add(new Option(r.file, r.file, true, true));
+    toast('Đã tải ảnh lên: ' + r.file);
+  }
+});
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const card = b.closest('.card[data-dev]'); if (!card) return;
+  const id = card.dataset.dev, slot = b.closest('.slot'), n = slot && slot.dataset.slot;
+  try {
+    if (b.matches('.b-time')) await api('POST', `/api/devices/${id}/action`, { kind: 'time' });
+    else if (b.matches('.b-status')) await api('POST', `/api/devices/${id}/action`, { kind: 'status' });
+    else if (b.matches('.b-del')) { if (confirm('Xoá thiết bị này khỏi danh mục? (Không ảnh hưởng tới thiết bị.)')) await api('DELETE', `/api/devices/${id}`); }
+    else if (b.matches('.b-save')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); toast('Đã lưu Slot ' + n); }
+    else if (b.matches('.b-send')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); await api('POST', `/api/devices/${id}/slots/${n}/send`); }
+    else if (b.matches('.b-show')) await api('POST', `/api/devices/${id}/action`, { kind: 'show', index: 4 + +n });
+    else if (b.matches('.b-dur')) {
+      const d = state.devices.find(x => x.id === id), minutes = [...d.status.durations];
+      card.querySelectorAll('.f-dur').forEach(i => minutes[+i.dataset.i] = +i.value || 0);
+      await api('POST', `/api/devices/${id}/action`, { kind: 'durations', minutes });
+    } else return;
+    editing = false; refresh(true);
+  } catch {}
+});
+
+const dlg = $('#dlg');
+$('#btnScan').onclick = async () => {
+  const btn = $('#btnScan'); btn.disabled = true; btn.textContent = 'Đang quét…';
+  try {
+    const found = await api('POST', '/api/scan');
+    $('#found').innerHTML = found.length ? found.map(f => `<div class="found"><div style="flex:1"><b>${esc(f.name)}</b><div class="meta">${f.address} · tín hiệu ${f.rssi} dBm · ${f.width}×${f.height}</div></div>
+      ${f.known ? '<span class="meta">đã có</span>' : `<button class="primary" data-add='${esc(JSON.stringify({ address: f.address, name: f.name }))}'>Thêm</button>`}</div>`).join('')
+      : '<div class="meta">Không thấy thiết bị nào đang phát sóng. Thiết bị đang kết nối với điện thoại sẽ không hiện ra.</div>';
+    dlg.showModal();
+  } catch {} finally { btn.disabled = false; btn.textContent = 'Quét tìm thiết bị'; }
+};
+$('#found').onclick = async e => {
+  const b = e.target.closest('[data-add]'); if (!b) return;
+  await api('POST', '/api/devices', JSON.parse(b.dataset.add)); b.outerHTML = '<span class="meta">đã thêm</span>'; refresh(true);
+};
+
+const dlgPrices = $('#dlgPrices');
+function renderGroups() {
+  $('#priceCount').textContent = `Đang có ${Object.keys(state.prices).length} sản phẩm`;
+  $('#groupList').innerHTML = state.groups.length ? state.groups.map(g => `<div class="found">
+      ${g.has_logo ? `<img src="/api/logos/${g.slug}.png?t=${Date.now()}" style="height:36px;max-width:80px;object-fit:contain;border:1px solid var(--line)">` : '<span class="meta" style="width:80px">chưa có</span>'}
+      <div style="flex:1">${esc(g.name)}</div>
+      <label style="cursor:pointer;text-decoration:underline">Tải logo<input type="file" accept="image/*" data-logo="${esc(g.name)}" hidden></label></div>`).join('')
+    : '<div class="meta">Chưa có nhóm hay nhãn hàng nào. Hãy nhập bảng giá trước.</div>';
+}
+$('#btnPrices').onclick = () => { renderGroups(); $('#priceResult').textContent = ''; dlgPrices.showModal(); };
+$('#btnImport').onclick = async () => {
+  const f = $('#priceFile').files[0]; if (!f) { toast('Chưa chọn file'); return; }
+  const fd = new FormData(); fd.append('file', f);
+  try {
+    const r = await api('POST', `/api/prices/import?slot=${$('#priceSlot').value}&merge=${$('#priceMerge').checked ? 1 : 0}`, fd);
+    const lines = [`Đã nhập ${r.rows} dòng, khớp ${r.matched.length} thiết bị.`];
+    if (r.unmatched.length) lines.push('Mã máy không có trong danh mục: ' + r.unmatched.join(', '));
+    if (r.devices_without_price.length) lines.push('Thiết bị chưa có giá: ' + r.devices_without_price.join(', '));
+    lines.push(...r.warnings);
+    $('#priceResult').innerHTML = lines.map(esc).join('<br>');
+    await refresh(true); renderGroups();
+  } catch {}
+};
+$('#groupList').onchange = async e => {
+  const name = e.target.dataset.logo; if (!name || !e.target.files[0]) return;
+  const fd = new FormData(); fd.append('file', e.target.files[0]);
+  try { await api('POST', '/api/logos?name=' + encodeURIComponent(name), fd); await refresh(true); renderGroups(); toast('Đã lưu logo cho ' + name); } catch {}
+};
+
+refresh(true); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
