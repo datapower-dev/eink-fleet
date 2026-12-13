@@ -53,6 +53,17 @@
   <button id="btnScan" class="primary">Quét tìm thiết bị</button>
 </header>
 <main>
+  <div class="card" id="listCard">
+    <div class="head">
+      <b style="font-size:16px">Danh sách thiết bị</b>
+      <span class="meta" id="devCount"></span>
+      <span class="spacer"></span>
+      <input id="devSearch" placeholder="Tìm theo mã máy, tên, ghi chú…" style="width:240px">
+      <button id="btnAddManual">Thêm thủ công</button>
+      <button id="btnExport">Xuất CSV</button>
+    </div>
+    <div style="overflow:auto;margin-top:10px"><table id="devTable" style="width:100%"></table></div>
+  </div>
   <div id="devices"></div>
   <div class="card"><b>Nhật ký</b><div id="log" style="margin-top:8px"></div></div>
 </main>
@@ -60,6 +71,18 @@
   <b>Thiết bị tìm thấy</b>
   <div id="found" style="margin:10px 0"></div>
   <div style="text-align:right"><button onclick="dlg.close()">Đóng</button></div>
+</dialog>
+<dialog id="dlgDev">
+  <b id="dlgDevTitle">Thiết bị</b>
+  <table style="margin:10px 0">
+    <tr><th>Mã máy</th><td><input id="dCode" style="width:260px"></td></tr>
+    <tr><th>Tên gợi nhớ</th><td><input id="dLabel" style="width:260px"></td></tr>
+    <tr><th>Ghi chú</th><td><input id="dNote" style="width:260px" placeholder="vị trí, người dùng…"></td></tr>
+    <tr><th>Địa chỉ Bluetooth</th><td><input id="dAddr" style="width:260px" placeholder="AA:BB:CC:DD:EE:FF"></td></tr>
+    <tr><th>Tên thiết bị</th><td><input id="dName" style="width:260px" placeholder="EINK-V113-42000"></td></tr>
+  </table>
+  <p class="meta" id="dHint"></p>
+  <div style="text-align:right"><button onclick="dlgDev.close()">Huỷ</button> <button class="primary" id="btnDevSave">Lưu</button></div>
 </dialog>
 <dialog id="dlgPrices" style="min-width:560px;max-width:720px">
   <b>Bảng giá sản phẩm</b>
@@ -80,7 +103,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let state = null, editing = false;
+let state = null, editing = false, lastKey = '', selected = null, editId = null;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500); }
@@ -95,8 +118,11 @@ async function api(method, url, body, raw) {
 
 async function refresh(force) {
   try { state = await api('GET', '/api/state'); } catch { return; }
-  if (!editing || force) render();
+  // Chỉ vẽ lại khi dữ liệu thật sự đổi (tránh tải lại ảnh xem trước mỗi 2 giây)
+  const key = JSON.stringify([state.devices.map(d => ({ ...d, job: null })), state.images, state.groups, Object.keys(state.prices).length]);
+  if (force || (!editing && key !== lastKey)) { lastKey = key; render(); }
   else updateJobs();
+  renderTable();
   $('#log').textContent = state.log.map(l => `[${l.t}] ${l.device ? l.device + ': ' : ''}${l.msg}`).join('\n');
 }
 
@@ -176,11 +202,37 @@ function deviceHtml(d) {
   </div>`;
 }
 
+function slotSummary(d) {
+  const short = { image: 'Ảnh', price_tag: 'Bảng giá', claude_usage: 'Claude' };
+  const s = Object.entries(d.slots || {}).map(([n, c]) => `S${n}: ${short[c.type] || c.type}${c.interval_min ? ' / ' + c.interval_min + 'ph' : ''}`);
+  return s.length ? s.join(', ') : '—';
+}
+function jobShort(j) {
+  if (!j) return '';
+  if (j.error) return '<span style="color:var(--acc)">lỗi</span>';
+  return j.running ? `đang gửi ${Math.round(j.progress * 100)}%` : '<span style="color:var(--ok)">xong</span>';
+}
+function renderTable() {
+  if (!state) return;
+  const q = $('#devSearch').value.trim().toLowerCase();
+  const list = state.devices.filter(d => !q || [d.code, d.label, d.note, d.name, d.address].join(' ').toLowerCase().includes(q));
+  $('#devCount').textContent = `${state.devices.length} thiết bị`;
+  if (!state.devices.length) { $('#devTable').innerHTML = '<tr><td class="meta">Chưa có thiết bị nào. Bấm <b>Quét tìm thiết bị</b> hoặc <b>Thêm thủ công</b>.</td></tr>'; return; }
+  $('#devTable').innerHTML = '<tr><th>Mã máy</th><th>Tên gợi nhớ</th><th>Thiết bị</th><th>Địa chỉ</th><th>Sản phẩm (bảng giá)</th><th>Nội dung các ô</th><th>Kết nối cuối</th><th></th><th></th></tr>' +
+    list.map(d => { const p = state.prices[(d.code || '').toUpperCase()]; return `<tr data-row="${d.id}" style="${d.id === selected ? 'background:#f0efe9' : ''}">
+      <td><b>${esc(d.code || '—')}</b></td><td>${esc(d.label)}${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}</td>
+      <td>${esc(d.name)}<div class="meta">${d.model.width}×${d.model.height} · fw ${d.model.firmware}</div></td><td class="meta">${d.address}</td>
+      <td>${p ? esc(p.name) : '<span class="meta">chưa có giá</span>'}</td><td class="meta">${esc(slotSummary(d))}</td>
+      <td class="meta">${d.last_seen ? new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa'}</td><td class="meta">${jobShort(d.job)}</td>
+      <td style="white-space:nowrap"><button data-act="open">Cấu hình</button> <button data-act="edit">Sửa</button> <button data-act="del" class="danger">Xoá</button></td></tr>`; }).join('');
+}
+
 function render() {
   const root = $('#devices');
-  if (!state.devices.length) { root.innerHTML = '<div class="card">Chưa có thiết bị nào. Bấm <b>Quét tìm thiết bị</b> để thêm.</div>'; return; }
+  if (!state.devices.length) { root.innerHTML = ''; return; }
+  if (!state.devices.some(d => d.id === selected)) selected = state.devices[0].id;
   const open = {}; root.querySelectorAll('.card').forEach(c => open[c.dataset.dev] = [...c.querySelectorAll('details')].map(x => x.open));
-  root.innerHTML = state.devices.map(deviceHtml).join('');
+  root.innerHTML = state.devices.filter(d => d.id === selected).map(deviceHtml).join('');
   root.querySelectorAll('.card').forEach(c => { (open[c.dataset.dev] || []).forEach((o, i) => { const x = c.querySelectorAll('details')[i]; if (x) x.open = o; }); });
   updateJobs();
 }
@@ -247,6 +299,53 @@ $('#btnScan').onclick = async () => {
 $('#found').onclick = async e => {
   const b = e.target.closest('[data-add]'); if (!b) return;
   await api('POST', '/api/devices', JSON.parse(b.dataset.add)); b.outerHTML = '<span class="meta">đã thêm</span>'; refresh(true);
+};
+
+// ---------- Danh sách thiết bị ----------
+const dlgDev = $('#dlgDev');
+$('#devSearch').oninput = renderTable;
+function openDevDialog(d) {
+  editId = d ? d.id : null;
+  $('#dlgDevTitle').textContent = d ? 'Sửa thiết bị' : 'Thêm thiết bị thủ công';
+  $('#dCode').value = d ? d.code || '' : ''; $('#dLabel').value = d ? d.label : ''; $('#dNote').value = d ? d.note || '' : '';
+  $('#dAddr').value = d ? d.address : ''; $('#dName').value = d ? d.name : '';
+  $('#dAddr').disabled = $('#dName').disabled = !!d;
+  $('#dHint').textContent = d ? 'Mã máy dùng để khớp với cột "Mã máy" trong bảng giá.' : 'Dùng khi thiết bị chưa ở gần để quét. Địa chỉ Bluetooth in trên nhãn hoặc xem trong app điện thoại.';
+  dlgDev.showModal();
+}
+$('#btnAddManual').onclick = () => openDevDialog(null);
+$('#btnDevSave').onclick = async () => {
+  try {
+    let id = editId;
+    if (!id) {
+      const name = $('#dName').value.trim() || 'EINK-V113-42000';
+      id = (await api('POST', '/api/devices', { address: $('#dAddr').value.trim(), name, label: $('#dLabel').value.trim() || name })).id;
+    }
+    const body = { note: $('#dNote').value };
+    if ($('#dLabel').value.trim()) body.label = $('#dLabel').value.trim();
+    if ($('#dCode').value.trim()) body.code = $('#dCode').value.trim();
+    await api('PATCH', `/api/devices/${id}`, body);
+    selected = id; dlgDev.close(); refresh(true);
+  } catch {}
+};
+$('#devTable').onclick = async e => {
+  const b = e.target.closest('button[data-act]'), row = e.target.closest('tr[data-row]'); if (!row) return;
+  const d = state.devices.find(x => x.id === row.dataset.row);
+  if (b && b.dataset.act === 'edit') return openDevDialog(d);
+  if (b && b.dataset.act === 'del') {
+    if (confirm(`Xoá "${d.label}" khỏi danh mục? (Không ảnh hưởng tới thiết bị.)`)) { try { await api('DELETE', `/api/devices/${d.id}`); } catch {} refresh(true); }
+    return;
+  }
+  selected = d.id; refresh(true);
+  if (b) document.querySelector('#devices').scrollIntoView({ behavior: 'smooth' });
+};
+$('#btnExport').onclick = () => {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = [['Mã máy', 'Tên gợi nhớ', 'Ghi chú', 'Thiết bị', 'Địa chỉ', 'Màn hình', 'Firmware', 'Nội dung các ô', 'Sản phẩm']]
+    .concat(state.devices.map(d => [d.code, d.label, d.note, d.name, d.address, `${d.model.width}x${d.model.height}`, d.model.firmware, slotSummary(d), (state.prices[(d.code || '').toUpperCase()] || {}).name || '']));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+  a.download = 'danh-sach-thiet-bi.csv'; a.click(); URL.revokeObjectURL(a.href);
 };
 
 const dlgPrices = $('#dlgPrices');
