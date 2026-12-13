@@ -221,13 +221,16 @@ function renderNotices() {
   const now = Date.now(), out = [];
   for (const d of state.devices) {
     const j = d.job, name = esc(d.code ? `${d.code} · ${d.label}` : d.label);
-    if (j && j.running) { delete pending[d.id]; watching[d.id] = { title: j.title, doneAt: 0 }; }
+    const p0 = pending[d.id], q = d.queued || [];
+    if (j && j.running) watching[d.id] = { title: j.title, doneAt: 0 };
+    if (p0 && j && j.running && j.title.startsWith(p0.title)) delete pending[d.id];          // việc vừa bấm đã chạy
+    else if (p0 && q.some(x => x.startsWith(p0.title))) p0.t = now;                          // còn đang xếp hàng
     const p = pending[d.id];
     if (p && now - p.t > 20000) delete pending[d.id];
     if (dismissed[d.id]) continue;
     if (j && j.running) {
       const pct = Math.round(j.progress * 100);
-      out.push(`<div class="jn"><div class="t"><b>Đang cập nhật · ${name}</b><span>${pct}%</span></div><div class="s">${esc(j.title)} — ${esc(j.step)}</div>
+      out.push(`<div class="jn"><div class="t"><b>Đang cập nhật · ${name}</b><span>${pct}%</span></div><div class="s">${esc(j.title)} — ${esc(j.step)}</div>${(d.queued || []).length ? `<div class="s">Chờ tới lượt: ${esc(d.queued.join(', '))}</div>` : ''}
         <div class="pb ${pct ? '' : 'wait'}"><i style="width:${pct}%"></i></div></div>`);
     } else if (pending[d.id]) {
       out.push(`<div class="jn"><div class="t"><b>Đang cập nhật · ${name}</b></div><div class="s">${esc(p.title)} — đang bắt đầu…</div><div class="pb wait"><i></i></div></div>`);
@@ -242,7 +245,7 @@ function renderNotices() {
   $('#notices').innerHTML = out.join('');
 }
 $('#notices').onclick = e => { const id = e.target.dataset.x; if (id) { dismissed[id] = true; delete watching[id]; renderNotices(); } };
-function busy() { return Object.keys(pending).length || (state && state.devices.some(d => d.job && d.job.running)); }
+function busy() { return Object.keys(pending).length || (state && state.devices.some(d => (d.job && d.job.running) || (d.queued || []).length)); }
 
 function jobHtml(j) {
   if (!j) return '';
@@ -254,7 +257,6 @@ function updateJobs() {
   for (const d of state.devices) {
     const el = document.getElementById('job-' + d.id);
     if (el) el.innerHTML = jobHtml(d.job);
-    document.querySelectorAll(`[data-dev="${d.id}"] [data-ble]`).forEach(b => b.disabled = !!(d.job && d.job.running));
   }
 }
 
@@ -290,6 +292,10 @@ function slotHtml(d, n) {
     </div>
     <div class="row"><label><input type="checkbox" class="f-show" ${c.show_after ? 'checked' : ''}> Chuyển sang ô này mỗi lần tự cập nhật</label></div>
     <div class="row">
+      <label>Hiển thị khi xoay vòng <input type="number" class="f-slotdur" min="0" max="250" value="${d.status ? d.status.durations[4 + +n] : ''}" ${d.status ? '' : 'disabled placeholder="?"'}> phút</label>
+      <span class="meta">${d.status ? (d.status.durations[4 + +n] ? 'đang hiện trong vòng xoay' : '0 = không hiện trong vòng xoay') : 'bấm "Đọc trạng thái" để tải'}</span>
+    </div>
+    <div class="row">
       <button class="b-save">Lưu</button>
       <button class="b-send primary" data-ble>Gửi ngay</button>
       <button class="b-show" data-ble>Hiện ô này</button>
@@ -300,10 +306,10 @@ function slotHtml(d, n) {
 function deviceHtml(d) {
   const st = d.status, m = d.model;
   const seen = d.last_seen ? 'kết nối cuối ' + new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa kết nối lần nào';
-  const shown = [0, 5, 6, 7, 8, 9].filter(i => m.width === 400 || true);
+  const shown = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   const dur = st ? `<table><tr>${shown.map(i => `<th>${esc(state.screens[i])}</th>`).join('')}</tr>
       <tr>${shown.map(i => `<td><input type="number" class="f-dur" data-i="${i}" min="0" max="250" value="${st.durations[i]}"></td>`).join('')}</tr></table>
-      <div class="row"><button class="b-dur" data-ble>Lưu thời lượng</button><span class="meta">Số phút mỗi màn hình hiển thị khi xoay vòng; 0 = tắt.</span></div>
+      <div class="row"><button class="b-dur primary">Lưu thời lượng</button><span class="meta">Số phút mỗi màn hình hiển thị khi xoay vòng; 0 = tắt. Thời lượng của từng Slot cũng sửa được ngay trong ô ở trên. Thiết bị đang bận thì lệnh tự chờ tới lượt.</span></div>
       <div class="meta" style="margin-top:6px">Giờ ngủ ${st.sleep_start}–${st.sleep_end} · báo thức ${st.alarm ?? '--'} · làm mới toàn màn mỗi ${st.refresh_minutes ?? '?'} phút</div>`
     : '<div class="meta">Bấm "Đọc trạng thái" để tải cài đặt từ thiết bị.</div>';
   return `<div class="card" data-dev="${d.id}">
@@ -356,7 +362,7 @@ function renderTable() {
       <td>${esc(d.name)}<div class="meta">${d.model.width}×${d.model.height} · fw ${d.model.firmware}</div></td><td class="meta">${d.address}</td>
       <td>${p ? esc(p.name) : '<span class="meta">chưa có giá</span>'}</td><td class="meta">${esc(slotSummary(d))}</td>
       <td class="meta">${d.last_seen ? new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa'}</td><td class="meta">${connState(d)}</td>
-      <td style="white-space:nowrap"><button data-act="check" ${d.job && d.job.running ? 'disabled' : ''}>Kiểm tra</button> <button data-act="time" ${d.job && d.job.running ? 'disabled' : ''}>Đặt giờ</button> <button data-act="open">Nội dung</button> <button data-act="edit">Sửa</button> <button data-act="del" class="danger">Xoá</button></td></tr>`; }).join('');
+      <td style="white-space:nowrap"><button data-act="check">Kiểm tra</button> <button data-act="time">Đặt giờ</button> <button data-act="open">Nội dung</button> <button data-act="edit">Sửa</button> <button data-act="del" class="danger">Xoá</button></td></tr>`; }).join('');
 }
 
 function render() {
@@ -370,6 +376,16 @@ function render() {
   updateJobs();
 }
 
+async function saveSlotDur(id, slot, n) {
+  const d = state.devices.find(x => x.id === id), inp = slot.querySelector('.f-slotdur');
+  if (!d || !d.status || !inp || inp.value === '') return false;
+  const v = Math.max(0, Math.min(250, +inp.value || 0)), minutes = [...d.status.durations];
+  if (minutes[4 + +n] === v) return false;
+  minutes[4 + +n] = v;
+  notify(id, `Lưu thời lượng Slot ${n}`);
+  await api('POST', `/api/devices/${id}/action`, { kind: 'durations', minutes });
+  return true;
+}
 function slotCfg(el) {
   const type = el.querySelector('.f-type').value;
   if (!type) return null;
@@ -407,13 +423,15 @@ document.addEventListener('click', async e => {
     if (b.matches('.b-time')) await api('POST', `/api/devices/${id}/action`, { kind: 'time' });
     else if (b.matches('.b-status')) await api('POST', `/api/devices/${id}/action`, { kind: 'status' });
     else if (b.matches('.b-del')) { if (confirm('Xoá thiết bị này khỏi danh mục? (Không ảnh hưởng tới thiết bị.)')) await api('DELETE', `/api/devices/${id}`); }
-    else if (b.matches('.b-save')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); toast('Đã lưu Slot ' + n); }
-    else if (b.matches('.b-send')) { notify(id, `Gửi Slot ${n}`); await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); await api('POST', `/api/devices/${id}/slots/${n}/send`); }
+    else if (b.matches('.b-save')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); const q = await saveSlotDur(id, slot, n); toast('Đã lưu Slot ' + n + (q ? '; đang gửi thời lượng xoay vòng lên thiết bị' : '')); }
+    else if (b.matches('.b-send')) { notify(id, `Gửi Slot ${n}`); await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); await api('POST', `/api/devices/${id}/slots/${n}/send`); await saveSlotDur(id, slot, n); }
     else if (b.matches('.b-show')) { notify(id, `Hiện Slot ${n}`); await api('POST', `/api/devices/${id}/action`, { kind: 'show', index: 4 + +n }); }
     else if (b.matches('.b-dur')) {
       const d = state.devices.find(x => x.id === id), minutes = [...d.status.durations];
-      card.querySelectorAll('.f-dur').forEach(i => minutes[+i.dataset.i] = +i.value || 0);
+      card.querySelectorAll('.f-dur').forEach(i => minutes[+i.dataset.i] = Math.max(0, Math.min(250, +i.value || 0)));
+      notify(id, 'Lưu thời lượng màn hình');
       await api('POST', `/api/devices/${id}/action`, { kind: 'durations', minutes });
+      toast('Đã gửi lệnh lưu thời lượng; giá trị cập nhật khi thiết bị xác nhận');
     } else return;
     editing = false; refresh(true);
   } catch {}

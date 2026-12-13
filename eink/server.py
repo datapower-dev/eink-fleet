@@ -66,34 +66,46 @@ def slot_of(request: web.Request) -> str:
 
 # ---------- Việc chạy nền ----------
 
-async def run_job(dev: dict, title: str, work) -> None:
-    did = dev["id"]
-    if jobs.get(did, {}).get("running"):
-        raise web.HTTPConflict(text="Thiết bị đang bận việc khác")
-    job = jobs[did] = {"title": title, "step": "Đang chờ lượt", "progress": 0.0, "running": True, "error": None}
+dev_locks: dict[str, asyncio.Lock] = {}
+waiting: dict[str, list[str]] = {}
 
-    def progress(step: str, frac: float) -> None:
-        job["step"], job["progress"] = step, frac
+
+async def run_job(dev: dict, title: str, work) -> None:
+    """Chạy việc BLE ở nền. Thiết bị đang bận thì việc mới xếp hàng chờ, không báo lỗi."""
+    did = dev["id"]
+    lock = dev_locks.setdefault(did, asyncio.Lock())
+    queue = waiting.setdefault(did, [])
+    queue.append(title)
 
     async def runner() -> None:
         try:
-            async with ble_lock:
-                status, _ = await ble.run(dev["address"], work, progress)
-            if status:
-                dev["status"] = status
-            dev["last_seen"] = time.time()
-            job["step"] = "Xong"
-            note(f"{title}: xong", dev["label"])
-        except Exception as e:      # noqa: BLE001
-            job["error"] = str(e)
-            note(f"{title}: lỗi - {e}", dev["label"])
+            async with lock:
+                queue.remove(title)
+                job = jobs[did] = {"title": title, "step": "Đang chờ lượt", "progress": 0.0, "running": True, "error": None}
+
+                def progress(step: str, frac: float) -> None:
+                    job["step"], job["progress"] = step, frac
+
+                try:
+                    async with ble_lock:
+                        status, _ = await ble.run(dev["address"], work, progress)
+                    if status:
+                        dev["status"] = status
+                    dev["last_seen"] = time.time()
+                    job["step"] = "Xong"
+                    note(f"{title}: xong", dev["label"])
+                except Exception as e:      # noqa: BLE001
+                    job["error"] = str(e)
+                    note(f"{title}: lỗi - {e}", dev["label"])
+                finally:
+                    job["running"] = False
+                    job["progress"] = 1.0
+                    save()
         finally:
-            job["running"] = False
-            job["progress"] = 1.0
-            save()
+            if title in queue:
+                queue.remove(title)
 
     asyncio.create_task(runner())
-
 
 async def send_slot(dev: dict, slot: str, show: bool | None = None) -> None:
     cfg = dev.get("slots", {}).get(slot)
@@ -119,7 +131,7 @@ async def scheduler() -> None:
     await asyncio.sleep(20)
     while True:
         for dev in list(devices.values()):
-            if jobs.get(dev["id"], {}).get("running"):
+            if jobs.get(dev["id"], {}).get("running") or waiting.get(dev["id"]):
                 continue
             for slot, cfg in list(dev.get("slots", {}).items()):
                 every = int(cfg.get("interval_min") or 0)
@@ -146,6 +158,7 @@ async def scheduler() -> None:
 def public(dev: dict) -> dict:
     d = {k: v for k, v in dev.items() if not k.startswith("_")}
     d["job"] = jobs.get(dev["id"])
+    d["queued"] = list(waiting.get(dev["id"], []))
     return d
 
 

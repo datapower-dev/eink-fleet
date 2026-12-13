@@ -22,7 +22,7 @@ Rút ra bằng cách dịch ngược app Android (Flutter, blutter). "Đã thử
 | 04 | Giờ ngủ | `20 07 04 bđGiờ bđPhút ktGiờ ktPhút chếĐộ AF` (0 màn ngủ / 1 Slot 1 / 2 Slot 2) | chưa thử |
 | 05 | Đếm lùi / đếm tiến ngày | `20 07 05 lùiHi lùiLo tiếnHi tiếnLo AF` | chưa thử |
 | 06 | Đảo màu | `20 07 06 AF` | chưa thử |
-| 07 | Thời lượng 10 màn hình | `20 07 07 t0..t9 AF` (phút 0..250, 0 = tắt; 0–4 mặt mặc định, 5–9 Slot 1–5) | chưa thử |
+| 07 | Thời lượng 10 màn hình | `20 07 07 t0..t9 AF` (phút 0..250, 0 = tắt; 0–4 mặt mặc định, 5–9 Slot 1–5) | đã thử: thiết bị lưu và trả đúng giá trị mới trong gói trạng thái ở lần kết nối sau |
 | 08 | Hiện màn hình ngay | `20 07 08 chỉSố AF` (0..9) | đã thử, hoạt động; khi thiết bị đang vẽ lại màn hình (khoảng 15–20 giây) kết nối có thể rớt |
 | 09 | Đồng bộ giờ khi kết nối | như lệnh 02; thiết bị trả gói trạng thái | đã thử, có phản hồi |
 | 0A | Chỉ đường | `20 07 0A mLo mHi biểuTượng giờ phút N <utf8×N> AF` | chưa thử |
