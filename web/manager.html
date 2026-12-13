@@ -47,6 +47,14 @@
   dialog::backdrop { background:rgba(0,0,0,.3); }
   .found { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
   #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:8px; display:none; z-index:9; }
+  #notices { position:fixed; right:16px; bottom:16px; width:310px; z-index:8; display:flex; flex-direction:column; gap:8px; }
+  .jn { background:#fff; border:1px solid var(--line); border-left:4px solid var(--ink); border-radius:8px; padding:10px 12px; box-shadow:0 4px 16px rgba(0,0,0,.14); font-size:13px; }
+  .jn.ok { border-left-color:var(--ok); } .jn.err { border-left-color:var(--acc); }
+  .jn .t { display:flex; gap:8px; align-items:baseline; } .jn .t b { flex:1; } .jn .x { border:none; background:none; padding:0 2px; cursor:pointer; color:var(--mute); }
+  .jn .s { color:var(--mute); margin-top:3px; } .jn.err .s { color:var(--acc); }
+  .jn .pb { height:6px; background:var(--line); border-radius:3px; margin-top:7px; overflow:hidden; } .jn .pb i { display:block; height:100%; background:var(--ink); transition:width .4s; }
+  .jn .pb.wait i { width:35% !important; animation:slide 1.1s infinite linear; }
+  @keyframes slide { from { margin-left:-35%; } to { margin-left:100%; } }
 </style>
 </head>
 <body>
@@ -119,6 +127,7 @@
   <div style="text-align:right;margin-top:10px"><button onclick="dlgPrices.close()">Đóng</button></div>
 </dialog>
 <div id="toast"></div>
+<div id="notices"></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -141,9 +150,40 @@ async function refresh(force) {
   const key = JSON.stringify([state.devices.map(d => ({ ...d, job: null })), state.images, state.groups, Object.keys(state.prices).length]);
   if (force || (!editing && key !== lastKey)) { lastKey = key; render(); }
   else updateJobs();
-  renderTable(); renderGroups();
+  renderTable(); renderGroups(); renderNotices();
   $('#log').textContent = state.log.map(l => `[${l.t}] ${l.device ? l.device + ': ' : ''}${l.msg}`).join('\n');
 }
+
+// ---------- Thông báo tiến trình ở góc ----------
+const pending = {}, watching = {}, dismissed = {};
+function notify(id, title) { pending[id] = { title, t: Date.now() }; delete dismissed[id]; renderNotices(); }
+function renderNotices() {
+  if (!state) return;
+  const now = Date.now(), out = [];
+  for (const d of state.devices) {
+    const j = d.job, name = esc(d.code ? `${d.code} · ${d.label}` : d.label);
+    if (j && j.running) { delete pending[d.id]; watching[d.id] = { title: j.title, doneAt: 0 }; }
+    const p = pending[d.id];
+    if (p && now - p.t > 20000) delete pending[d.id];
+    if (dismissed[d.id]) continue;
+    if (j && j.running) {
+      const pct = Math.round(j.progress * 100);
+      out.push(`<div class="jn"><div class="t"><b>Đang cập nhật · ${name}</b><span>${pct}%</span></div><div class="s">${esc(j.title)} — ${esc(j.step)}</div>
+        <div class="pb ${pct ? '' : 'wait'}"><i style="width:${pct}%"></i></div></div>`);
+    } else if (pending[d.id]) {
+      out.push(`<div class="jn"><div class="t"><b>Đang cập nhật · ${name}</b></div><div class="s">${esc(p.title)} — đang bắt đầu…</div><div class="pb wait"><i></i></div></div>`);
+    } else if (j && watching[d.id]) {
+      const w = watching[d.id]; w.doneAt = w.doneAt || now;
+      if (now - w.doneAt > (j.error ? 15000 : 6000)) { delete watching[d.id]; continue; }
+      out.push(j.error
+        ? `<div class="jn err"><div class="t"><b>Lỗi · ${name}</b><button class="x" data-x="${d.id}">✕</button></div><div class="s">${esc(j.title)}: ${esc(j.error)}</div></div>`
+        : `<div class="jn ok"><div class="t"><b>Đã cập nhật · ${name}</b><button class="x" data-x="${d.id}">✕</button></div><div class="s">${esc(j.title)}: xong</div></div>`);
+    }
+  }
+  $('#notices').innerHTML = out.join('');
+}
+$('#notices').onclick = e => { const id = e.target.dataset.x; if (id) { dismissed[id] = true; delete watching[id]; renderNotices(); } };
+function busy() { return Object.keys(pending).length || (state && state.devices.some(d => d.job && d.job.running)); }
 
 function jobHtml(j) {
   if (!j) return '';
@@ -305,8 +345,8 @@ document.addEventListener('click', async e => {
     else if (b.matches('.b-status')) await api('POST', `/api/devices/${id}/action`, { kind: 'status' });
     else if (b.matches('.b-del')) { if (confirm('Xoá thiết bị này khỏi danh mục? (Không ảnh hưởng tới thiết bị.)')) await api('DELETE', `/api/devices/${id}`); }
     else if (b.matches('.b-save')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); toast('Đã lưu Slot ' + n); }
-    else if (b.matches('.b-send')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); await api('POST', `/api/devices/${id}/slots/${n}/send`); }
-    else if (b.matches('.b-show')) await api('POST', `/api/devices/${id}/action`, { kind: 'show', index: 4 + +n });
+    else if (b.matches('.b-send')) { notify(id, `Gửi Slot ${n}`); await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); await api('POST', `/api/devices/${id}/slots/${n}/send`); }
+    else if (b.matches('.b-show')) { notify(id, `Hiện Slot ${n}`); await api('POST', `/api/devices/${id}/action`, { kind: 'show', index: 4 + +n }); }
     else if (b.matches('.b-dur')) {
       const d = state.devices.find(x => x.id === id), minutes = [...d.status.durations];
       card.querySelectorAll('.f-dur').forEach(i => minutes[+i.dataset.i] = +i.value || 0);
@@ -365,7 +405,7 @@ $('#devTable').onclick = async e => {
   const b = e.target.closest('button[data-act]'), row = e.target.closest('tr[data-row]'); if (!row) return;
   const d = state.devices.find(x => x.id === row.dataset.row);
   if (b && b.dataset.act === 'edit') return openDevDialog(d);
-  if (b && (b.dataset.act === 'check' || b.dataset.act === 'time')) { try { await api('POST', `/api/devices/${d.id}/action`, { kind: b.dataset.act === 'check' ? 'status' : 'time' }); } catch {} return refresh(); }
+  if (b && (b.dataset.act === 'check' || b.dataset.act === 'time')) { notify(d.id, b.dataset.act === 'check' ? 'Kiểm tra kết nối' : 'Đặt giờ'); try { await api('POST', `/api/devices/${d.id}/action`, { kind: b.dataset.act === 'check' ? 'status' : 'time' }); } catch {} return refresh(); }
   if (b && b.dataset.act === 'del') {
     if (confirm(`Xoá "${d.label}" khỏi danh mục? (Không ảnh hưởng tới thiết bị.)`)) { try { await api('DELETE', `/api/devices/${d.id}`); } catch {} refresh(true); }
     return;
@@ -455,7 +495,8 @@ $('#btnImport').onclick = async () => {
     await refresh(true);
   } catch {}
 };
-refresh(true); setInterval(refresh, 2000);
+refresh(true);
+(async function loop() { await refresh(); setTimeout(loop, busy() ? 700 : 2000); })();
 </script>
 </body>
 </html>
