@@ -48,7 +48,11 @@ PRESETS = {
                        name_lines=2, sub_field="sku", badge_field="Khuyến mãi", old_price_field="Giá cũ",
                        price_style="box", price_align="center", vat_note="short", border=True),
     "toi-gian": dict(DEFAULT, name="Tối giản", header="line", logo="none", price_color="black", price_align="right",
-                     price_size=80, warranty=False, show_code=False),
+                     price_size=80, warranty=False, show_code=False, currency="VNĐ"),
+    "cua-hang": dict(DEFAULT, name="Cửa hàng – khuyến mãi", header="red", header_left="custom", header_text="CỬA HÀNG ABC",
+                     header_right="code", logo="left", name_lines=2, sub_field="Cấu hình", badge_field="Khuyến mãi",
+                     old_price_field="Giá cũ", price_style="box", price_align="center", vat_note="short",
+                     footer_text="Giá áp dụng từ 15/12", border=True),
     "qr": dict(DEFAULT, name="Có mã QR link sản phẩm", logo="right", name_lines=2, qr="right", vat_note="short",
                price_size=52, show_code=False),
 }
@@ -89,14 +93,20 @@ def get(tid: str | None) -> dict:
     return t.get(tid or "default") or t["default"]
 
 
+def _write(data: dict) -> None:
+    """Chỉ lưu mẫu tự tạo và mẫu dựng sẵn đã bị sửa; mẫu dựng sẵn còn nguyên thì lấy từ mã."""
+    keep = {k: v for k, v in data.items() if k not in PRESETS or v != clean(PRESETS[k])}
+    STORE.parent.mkdir(exist_ok=True)
+    STORE.write_text(json.dumps(keep, ensure_ascii=False, indent=1), "utf-8")
+
+
 def save_one(tid: str, b: dict) -> str:
     tid = re.sub(r"[^a-z0-9_-]", "", (tid or "").lower())[:40]
     if not tid:
         raise ValueError("Mã mẫu không hợp lệ")
     data = load()
     data[tid] = clean(b)
-    STORE.parent.mkdir(exist_ok=True)
-    STORE.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
+    _write(data)
     return tid
 
 
@@ -105,7 +115,7 @@ def delete(tid: str) -> None:
         raise ValueError("Mẫu dựng sẵn không xoá được; hãy nhân bản rồi sửa")
     data = load()
     data.pop(tid, None)
-    STORE.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
+    _write(data)
 
 
 # ---------- Vẽ ----------

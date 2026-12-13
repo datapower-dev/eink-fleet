@@ -154,7 +154,7 @@ async def api_state(_r: web.Request) -> web.Response:
     return web.json_response({
         "devices": [public(d) for d in devices.values()],
         "sources": sources.SOURCE_TYPES, "images": images, "log": log[-60:],
-        "screens": P.SCREEN_NAMES, "min_interval": MIN_INTERVAL, "prices": prices.load(), "price_columns": prices.columns(), "templates": design.load(), "price_web": webprice.settings(), "web_busy": web_lock.locked(), "template_schema": {k: list(v[2]) if isinstance(v[2], tuple) and isinstance(v[2][0], str) else None for k, v in design.SCHEMA.items()}, "groups": prices.groups(), "icons": __import__("eink.icons", fromlist=["x"]).listing(),
+        "screens": P.SCREEN_NAMES, "min_interval": MIN_INTERVAL, "prices": prices.load(), "price_columns": prices.columns(), "templates": design.load(), "presets": list(design.PRESETS), "price_web": webprice.settings(), "web_busy": web_lock.locked(), "template_schema": {k: list(v[2]) if isinstance(v[2], tuple) and isinstance(v[2][0], str) else None for k, v in design.SCHEMA.items()}, "groups": prices.groups(), "icons": __import__("eink.icons", fromlist=["x"]).listing(),
     })
 
 

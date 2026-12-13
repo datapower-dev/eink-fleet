@@ -786,7 +786,7 @@ function renderDesignList(force) {
   if (!force && key === tListKey) return;
   tListKey = key;
   if (!state.templates[tCur]) tCur = 'default';
-  $('#tSel').innerHTML = Object.entries(state.templates).map(([k, v]) => `<option value="${k}" ${k === tCur ? 'selected' : ''}>${esc(v.name)}${['default', 'khuyen-mai', 'toi-gian', 'qr'].includes(k) ? ' (dựng sẵn)' : ''}</option>`).join('');
+  $('#tSel').innerHTML = Object.entries(state.templates).map(([k, v]) => `<option value="${k}" ${k === tCur ? 'selected' : ''}>${esc(v.name)}${state.presets.includes(k) ? ' (dựng sẵn)' : ''}</option>`).join('');
   const cur = $('#tCode').value;
   $('#tCode').innerHTML = (Object.keys(state.prices).length ? '' : '<option value="">(sản phẩm mẫu)</option>') + Object.entries(state.prices).map(([c, p]) => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(c)} — ${esc(p.name.slice(0, 40))}</option>`).join('');
   if (!tBuilt || force) { buildForm(state.templates[tCur]); tBuilt = true; previewDesign(); }
