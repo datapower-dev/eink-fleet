@@ -8,6 +8,9 @@
   :root { --bg:#f6f5f1; --card:#fff; --ink:#1d1d1b; --mute:#6b6a66; --line:#dcdad3; --acc:#b3261e; --ok:#1b6e3c; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
+  #tabs { display:flex; gap:4px; margin-left:18px; }
+  #tabs button { border-color:transparent; background:none; color:var(--mute); font-weight:600; }
+  #tabs button.on { color:var(--ink); background:var(--bg); border-color:var(--line); }
   body { margin:0; font:15px/1.5 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
   header { display:flex; align-items:center; gap:12px; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
   header h1 { font-size:18px; margin:0; flex:1; }
@@ -48,23 +51,31 @@
 </head>
 <body>
 <header>
-  <h1>Eink Fleet — danh mục thiết bị</h1>
+  <h1 style="flex:none">Eink Fleet</h1>
+  <nav id="tabs"><button data-tab="tabDevices" class="on">Thiết bị và kết nối</button><button data-tab="tabContent">Nội dung màn hình</button></nav>
+  <span class="spacer"></span>
   <button id="btnPrices">Bảng giá</button>
-  <button id="btnScan" class="primary">Quét tìm thiết bị</button>
 </header>
 <main>
+  <section id="tabDevices">
   <div class="card" id="listCard">
     <div class="head">
       <b style="font-size:16px">Danh sách thiết bị</b>
       <span class="meta" id="devCount"></span>
       <span class="spacer"></span>
       <input id="devSearch" placeholder="Tìm theo mã máy, tên, ghi chú…" style="width:240px">
+      <button id="btnScan" class="primary">Quét tìm thiết bị</button>
       <button id="btnAddManual">Thêm thủ công</button>
       <button id="btnExport">Xuất CSV</button>
     </div>
     <div style="overflow:auto;margin-top:10px"><table id="devTable" style="width:100%"></table></div>
   </div>
+  <p class="meta">Mỗi thiết bị chỉ nhận một kết nối Bluetooth. Ứng dụng kết nối khi cần gửi rồi ngắt ngay, nên hãy đóng app điện thoại trước khi quét hoặc gửi. "Kiểm tra" kết nối thử và đọc cài đặt của thiết bị.</p>
+  </section>
+  <section id="tabContent" hidden>
+  <div class="card"><div class="head"><b>Thiết bị</b> <select id="devSelect" style="min-width:260px"></select><span class="meta">Chọn thiết bị để gán nội dung cho từng ô.</span></div></div>
   <div id="devices"></div>
+  </section>
   <div class="card"><b>Nhật ký</b><div id="log" style="margin-top:8px"></div></div>
 </main>
 <dialog id="dlg">
@@ -87,7 +98,7 @@
 <dialog id="dlgPrices" style="min-width:560px;max-width:720px">
   <b>Bảng giá sản phẩm</b>
   <p class="meta">File CSV hoặc Excel (.xlsx) với các cột: <b>Mã máy</b>, <b>Tên</b>, Mã, Nhãn hàng, Nhóm, Bảo hành, Giá, VAT. "Giá" là giá chưa VAT và "VAT" là phần trăm; nếu file có cột "Giá gồm VAT" thì dùng thẳng cột đó. Mã máy phải trùng với mã máy trong danh mục thiết bị.</p>
-  <div class="row"><input type="file" id="priceFile" accept=".csv,.xlsx,.txt"></div>
+  <div class="row"><input type="file" id="priceFile" accept=".csv,.xlsx,.txt"><button id="btnTemplate">Tải file mẫu</button><span class="meta">File mẫu có sẵn mã máy của các thiết bị trong danh mục; mở bằng Excel được.</span></div>
   <div class="row">
     <label>Gán bảng giá vào <select id="priceSlot"><option value="">(không tự gán)</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select> của các máy khớp mã</label>
   </div>
@@ -212,25 +223,37 @@ function jobShort(j) {
   if (j.error) return '<span style="color:var(--acc)">lỗi</span>';
   return j.running ? `đang gửi ${Math.round(j.progress * 100)}%` : '<span style="color:var(--ok)">xong</span>';
 }
+function connState(d) {
+  const j = d.job;
+  if (j && j.running) return `${esc(j.title)}: ${esc(j.step)} ${Math.round(j.progress * 100)}%`;
+  if (j && j.error) return `<span style="color:var(--acc)" title="${esc(j.error)}">Lỗi: ${esc(j.error.slice(0, 60))}</span>`;
+  if (j) return `<span style="color:var(--ok)">${esc(j.title)}: xong</span>`;
+  return d.last_seen ? 'Sẵn sàng' : 'Chưa kết nối lần nào';
+}
+function showTab(id) {
+  document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
+}
 function renderTable() {
   if (!state) return;
   const q = $('#devSearch').value.trim().toLowerCase();
   const list = state.devices.filter(d => !q || [d.code, d.label, d.note, d.name, d.address].join(' ').toLowerCase().includes(q));
   $('#devCount').textContent = `${state.devices.length} thiết bị`;
   if (!state.devices.length) { $('#devTable').innerHTML = '<tr><td class="meta">Chưa có thiết bị nào. Bấm <b>Quét tìm thiết bị</b> hoặc <b>Thêm thủ công</b>.</td></tr>'; return; }
-  $('#devTable').innerHTML = '<tr><th>Mã máy</th><th>Tên gợi nhớ</th><th>Thiết bị</th><th>Địa chỉ</th><th>Sản phẩm (bảng giá)</th><th>Nội dung các ô</th><th>Kết nối cuối</th><th></th><th></th></tr>' +
+  $('#devTable').innerHTML = '<tr><th>Mã máy</th><th>Tên gợi nhớ</th><th>Thiết bị</th><th>Địa chỉ</th><th>Sản phẩm (bảng giá)</th><th>Nội dung các ô</th><th>Kết nối cuối</th><th>Trạng thái</th><th></th></tr>' +
     list.map(d => { const p = state.prices[(d.code || '').toUpperCase()]; return `<tr data-row="${d.id}" style="${d.id === selected ? 'background:#f0efe9' : ''}">
       <td><b>${esc(d.code || '—')}</b></td><td>${esc(d.label)}${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}</td>
       <td>${esc(d.name)}<div class="meta">${d.model.width}×${d.model.height} · fw ${d.model.firmware}</div></td><td class="meta">${d.address}</td>
       <td>${p ? esc(p.name) : '<span class="meta">chưa có giá</span>'}</td><td class="meta">${esc(slotSummary(d))}</td>
-      <td class="meta">${d.last_seen ? new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa'}</td><td class="meta">${jobShort(d.job)}</td>
-      <td style="white-space:nowrap"><button data-act="open">Cấu hình</button> <button data-act="edit">Sửa</button> <button data-act="del" class="danger">Xoá</button></td></tr>`; }).join('');
+      <td class="meta">${d.last_seen ? new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa'}</td><td class="meta">${connState(d)}</td>
+      <td style="white-space:nowrap"><button data-act="check" ${d.job && d.job.running ? 'disabled' : ''}>Kiểm tra</button> <button data-act="time" ${d.job && d.job.running ? 'disabled' : ''}>Đặt giờ</button> <button data-act="open">Nội dung</button> <button data-act="edit">Sửa</button> <button data-act="del" class="danger">Xoá</button></td></tr>`; }).join('');
 }
 
 function render() {
   const root = $('#devices');
-  if (!state.devices.length) { root.innerHTML = ''; return; }
+  if (!state.devices.length) { root.innerHTML = '<div class="card meta">Chưa có thiết bị. Thêm thiết bị ở nhãn "Thiết bị và kết nối".</div>'; $('#devSelect').innerHTML = ''; return; }
   if (!state.devices.some(d => d.id === selected)) selected = state.devices[0].id;
+  $('#devSelect').innerHTML = state.devices.map(d => `<option value="${d.id}" ${d.id === selected ? 'selected' : ''}>${esc(d.code || '')} — ${esc(d.label)}</option>`).join('');
   const open = {}; root.querySelectorAll('.card').forEach(c => open[c.dataset.dev] = [...c.querySelectorAll('details')].map(x => x.open));
   root.innerHTML = state.devices.filter(d => d.id === selected).map(deviceHtml).join('');
   root.querySelectorAll('.card').forEach(c => { (open[c.dataset.dev] || []).forEach((o, i) => { const x = c.querySelectorAll('details')[i]; if (x) x.open = o; }); });
@@ -303,6 +326,8 @@ $('#found').onclick = async e => {
 
 // ---------- Danh sách thiết bị ----------
 const dlgDev = $('#dlgDev');
+$('#tabs').onclick = e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
+$('#devSelect').onchange = e => { selected = e.target.value; editing = false; refresh(true); };
 $('#devSearch').oninput = renderTable;
 function openDevDialog(d) {
   editId = d ? d.id : null;
@@ -332,12 +357,13 @@ $('#devTable').onclick = async e => {
   const b = e.target.closest('button[data-act]'), row = e.target.closest('tr[data-row]'); if (!row) return;
   const d = state.devices.find(x => x.id === row.dataset.row);
   if (b && b.dataset.act === 'edit') return openDevDialog(d);
+  if (b && (b.dataset.act === 'check' || b.dataset.act === 'time')) { try { await api('POST', `/api/devices/${d.id}/action`, { kind: b.dataset.act === 'check' ? 'status' : 'time' }); } catch {} return refresh(); }
   if (b && b.dataset.act === 'del') {
     if (confirm(`Xoá "${d.label}" khỏi danh mục? (Không ảnh hưởng tới thiết bị.)`)) { try { await api('DELETE', `/api/devices/${d.id}`); } catch {} refresh(true); }
     return;
   }
   selected = d.id; refresh(true);
-  if (b) document.querySelector('#devices').scrollIntoView({ behavior: 'smooth' });
+  if (b) showTab('tabContent');
 };
 $('#btnExport').onclick = () => {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
@@ -357,6 +383,19 @@ function renderGroups() {
       <label style="cursor:pointer;text-decoration:underline">Tải logo<input type="file" accept="image/*" data-logo="${esc(g.name)}" hidden></label></div>`).join('')
     : '<div class="meta">Chưa có nhóm hay nhãn hàng nào. Hãy nhập bảng giá trước.</div>';
 }
+$('#btnTemplate').onclick = () => {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = [['Mã máy', 'Tên', 'Mã', 'Nhãn hàng', 'Nhóm', 'Bảo hành', 'Giá', 'VAT']];
+  const codes = state.devices.map(d => d.code).filter(Boolean);
+  (codes.length ? codes : ['M0001', 'M0002']).forEach((c, i) => {
+    const p = state.prices[c.toUpperCase()];
+    rows.push(p ? [c, p.name, p.sku, p.brand, p.group, p.warranty, p.price ?? '', p.vat ?? '']
+                : [c, i ? '' : 'Tên sản phẩm mẫu', i ? '' : 'SP-001', i ? '' : 'Nhãn hàng A', i ? '' : 'Nhóm 1', i ? '' : '12 tháng', i ? '' : 1500000, i ? '' : 10]);
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+  a.download = 'bang-gia-mau.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
 $('#btnPrices').onclick = () => { renderGroups(); $('#priceResult').textContent = ''; dlgPrices.showModal(); };
 $('#btnImport').onclick = async () => {
   const f = $('#priceFile').files[0]; if (!f) { toast('Chưa chọn file'); return; }
