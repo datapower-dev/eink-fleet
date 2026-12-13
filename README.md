@@ -48,6 +48,15 @@ Giá hiển thị trên thẻ là giá đã gồm VAT: `Giá × (1 + VAT/100)`.
 
 Biểu tượng nhóm hàng và logo nhãn hàng quản lý ở nhãn **Nhóm hàng và biểu tượng**: chọn một trong 17 biểu tượng vẽ sẵn (mainboard, CPU, GPU, RAM, SSD, nguồn, laptop, desktop tower, SFF, màn hình, bàn phím, chuột, tai nghe, máy in, thiết bị mạng, UPS, máy chủ) hoặc tải logo riêng. Nhóm chưa đặt gì sẽ tự nhận biểu tượng theo tên. Thẻ giá ưu tiên biểu tượng của nhóm, không có thì dùng logo nhãn hàng.
 
+### Nhãn Bảng giá
+
+- Bảng sản phẩm sửa trực tiếp, sắp xếp theo cột, tìm kiếm, ẩn/hiện cột, thêm cột tự đặt (ví dụ "Khuyến mãi", "Giá cũ"), xuất CSV.
+- **Lấy giá từ web:** mỗi dòng có "Link sản phẩm" và "Tự lấy giá". Ứng dụng đọc giá từ dữ liệu sản phẩm của trang (JSON-LD, thẻ meta); trang không có thì điền "Chữ gợi ý" là đoạn chữ ngay trước giá. Chu kỳ kiểm tra chỉnh được (tối thiểu 15 phút). Tuỳ chọn tự gửi thẻ giá lên màn khi giá đổi.
+- **Gửi thẻ giá đã đổi:** gửi lại các máy có thẻ giá khác lần gửi trước.
+
+### Nhãn Thiết kế thẻ giá
+
+Mẫu thẻ giá chỉnh được: dải tiêu đề, biểu tượng nhóm, cỡ chữ, dòng phụ, ô nổi bật, giá cũ gạch ngang, kiểu và màu giá, đơn vị tiền, ghi chú VAT, dòng chân thẻ, mã QR link sản phẩm, viền. Xem trước ngay với sản phẩm thật và cỡ màn 4,2" hoặc 2,13". Có 4 mẫu dựng sẵn; mỗi ô "Bảng giá sản phẩm" chọn một mẫu.
 ## Dùng với Claude (MCP)
 
 Bật ứng dụng trước, rồi khai báo máy chủ MCP như `mcp.example.json` (sửa đường dẫn cho đúng máy). Các công cụ chính: `list_devices`, `scan_devices`, `add_device`, `update_device`, `set_slot_content`, `send_slot`, `show_screen`, `sync_time`, `set_screen_durations`, `import_price_list`, `set_group_logo`, `set_group_icon`, `get_price_list`.
@@ -62,6 +71,8 @@ Bật ứng dụng trước, rồi khai báo máy chủ MCP như `mcp.example.js
 | `eink/sources.py` | Các nguồn nội dung |
 | `eink/prices.py` | Nhập và lưu bảng giá, logo |
 | `eink/icons.py` | Bộ biểu tượng nhóm hàng vẽ sẵn |
+| `eink/design.py` | Mẫu thiết kế thẻ giá và cách vẽ thẻ |
+| `eink/webprice.py` | Lấy giá sản phẩm từ link web theo lịch |
 | `eink/claude_usage.py` | Đọc mức dùng Claude Code |
 | `eink/server.py` | Máy chủ web, lịch cập nhật |
 | `eink/mcp_server.py` | Máy chủ MCP |

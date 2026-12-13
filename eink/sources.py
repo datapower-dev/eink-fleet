@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import claude_usage, prices
+from . import claude_usage, design, prices
 from .render import BLACK, RED, WHITE, fit, font, new_canvas, quantize
 
 IMAGE_DIR = Path(__file__).resolve().parent.parent / "data" / "images"
@@ -43,65 +43,7 @@ def _fit_text(d, text: str, style: str, sizes, max_w: int, max_lines: int):
 def render_price_tag(cfg: dict, w: int, h: int, colors: int, dev: dict) -> Image.Image:
     code = prices.norm_code(dev.get("code"))
     item = prices.get(code) if code else None
-    img, d = new_canvas(w, h)
-    accent = RED if colors >= 3 else BLACK
-    pad = 14
-    if not item:
-        msg = "Chưa đặt mã máy" if not code else f"Chưa có giá cho mã máy {code}"
-        d.rectangle([0, 0, w - 1, h - 1], outline=BLACK, width=3)
-        d.text((pad, h // 2 - 30), msg, font=font(22, "bold"), fill=BLACK)
-        d.text((pad, h // 2 + 4), "Nhập bảng giá trong trang quản lý.", font=font(15), fill=BLACK)
-        return quantize(img, use_red=colors >= 3, dither=False)
-
-    # Dải trên: nhãn hàng và mã sản phẩm
-    d.rectangle([0, 0, w, 40], fill=BLACK)
-    sku = item["sku"]
-    f_sku = font(16, "semibold")
-    sku_w = d.textlength(sku, font=f_sku) if sku else 0
-    f_brand, brand_lines, _ = _fit_text(d, item["brand"].upper() or " ", "bold", (24, 20, 17, 14), w - 3 * pad - sku_w, 1)
-    d.text((pad, 20), brand_lines[0] if brand_lines else "", font=f_brand, fill=WHITE, anchor="lm")
-    if sku:
-        d.text((w - pad, 20), sku, font=f_sku, fill=WHITE, anchor="rm")
-
-    # Logo nhóm sản phẩm (hoặc nhãn hàng) ở góc phải, tên sản phẩm chừa chỗ cho logo
-    name_w = w - 2 * pad
-    lg = prices.logo_image(item)
-    if lg:
-        box_w, box_h = 96, 72
-        lg.thumbnail((box_w, box_h), Image.LANCZOS)
-        bg = Image.new("RGBA", lg.size, WHITE + (255,))
-        bg.alpha_composite(lg)
-        img.paste(bg.convert("RGB"), (w - pad - lg.width, 50 + (box_h - lg.height) // 2))
-        name_w -= box_w + 10
-
-    # Tên sản phẩm
-    f_name, lines, size = _fit_text(d, item["name"], "bold", (34, 30, 26, 23, 20, 18), name_w, 3)
-    y = 50
-    for line in lines:
-        d.text((pad, y), line, font=f_name, fill=BLACK)
-        y += round(size * 1.22)
-
-    # Khối giá ở đáy
-    price_y = h - 104
-    d.line([pad, price_y - 34, w - pad, price_y - 34], fill=BLACK, width=1)
-    if item["warranty"]:
-        d.text((pad, price_y - 28), "Bảo hành: " + item["warranty"], font=font(17, "semibold"), fill=BLACK)
-    price_text = prices.money(item["price_vat"])
-    f_price, pl, _ = _fit_text(d, price_text, "bold", (62, 56, 50, 44, 38), w - 2 * pad, 1)
-    d.text((pad, price_y + 34), pl[0], font=f_price, fill=accent, anchor="lm")
-    vat = item.get("vat")
-    if vat is not None and item.get("price") is not None:
-        vat_s = f"{vat:g}".replace(".", ",")
-        foot = f"Đã gồm VAT {vat_s}%  ·  Chưa VAT: {prices.money(item['price'])}"
-    elif vat is not None:
-        foot = f"Đã gồm VAT {vat:g}%".replace(".", ",")
-    else:
-        foot = "Giá đã gồm VAT"
-    d.text((pad, h - 30), foot, font=font(15), fill=BLACK)
-    f_code = font(11)
-    d.text((w - pad, h - 8), code, font=f_code, fill=BLACK, anchor="rb")
-    return quantize(img, use_red=colors >= 3, dither=False)
-
+    return design.draw(item, design.get(cfg.get("template")), w, h, colors, code)
 
 def _num(n: int) -> str:
     if n >= 1_000_000:
@@ -191,7 +133,7 @@ def signature(cfg: dict, dev: dict | None = None) -> str:
     if kind == "price_tag":
         code = prices.norm_code((dev or {}).get("code"))
         item = prices.get(code) if code else None
-        return f"price|{code}|{item}|{prices.logo_signature(item) if item else 0}"
+        return f"price|{code}|{item}|{prices.logo_signature(item) if item else 0}|{design.get(cfg.get('template'))}"
     if kind == "image":
         p = IMAGE_DIR / Path(cfg.get("file", "")).name
         mt = p.stat().st_mtime if p.is_file() else 0

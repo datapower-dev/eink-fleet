@@ -55,14 +55,28 @@
   .jn .pb { height:6px; background:var(--line); border-radius:3px; margin-top:7px; overflow:hidden; } .jn .pb i { display:block; height:100%; background:var(--ink); transition:width .4s; }
   .jn .pb.wait i { width:35% !important; animation:slide 1.1s infinite linear; }
   @keyframes slide { from { margin-left:-35%; } to { margin-left:100%; } }
+  .ptable { border-collapse:collapse; font-size:13px; min-width:100%; }
+  .ptable th { position:sticky; top:0; background:#fff; cursor:pointer; white-space:nowrap; padding:6px 6px; border-bottom:2px solid var(--line); }
+  .ptable th.sorted::after { content:" ▲"; } .ptable th.sorted.desc::after { content:" ▼"; }
+  .ptable td { padding:2px 3px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  .ptable td input:not([type=checkbox]) { border-color:transparent; padding:4px 5px; width:100%; min-width:60px; background:transparent; }
+  .ptable td input:not([type=checkbox]):hover { border-color:var(--line); } .ptable td input:focus { border-color:var(--ink); background:#fff; }
+  .ptable td.num input { text-align:right; } .ptable tr.dirty td { background:#fff8e1; } .ptable tr.new td { background:#eef6ff; }
+  .ptable .ro { color:var(--mute); white-space:nowrap; padding:4px 6px; }
+  .colpick { position:relative; } .colpick > div { position:absolute; right:0; top:110%; background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 12px; z-index:6; box-shadow:0 6px 20px rgba(0,0,0,.12); white-space:nowrap; }
+  .colpick label { display:block; font-size:13px; padding:2px 0; }
+  .dz { display:grid; grid-template-columns:minmax(330px, 420px) 1fr; gap:18px; align-items:start; }
+  .dz .form { display:grid; grid-template-columns:auto 1fr; gap:7px 10px; align-items:center; font-size:14px; }
+  .dz .form h4 { grid-column:1 / -1; margin:10px 0 0; font-size:13px; color:var(--mute); text-transform:uppercase; letter-spacing:.04em; }
+  .dz .form input:not([type=checkbox]), .dz .form select { width:100%; }
+  .dz .pv { position:sticky; top:80px; } .dz .pv img { width:100%; max-width:800px; border:1px solid var(--line); background:#fff; image-rendering:pixelated; display:block; }
 </style>
 </head>
 <body>
 <header>
   <h1 style="flex:none">Eink Fleet</h1>
-  <nav id="tabs"><button data-tab="tabDevices" class="on">Thiết bị và kết nối</button><button data-tab="tabContent">Nội dung màn hình</button><button data-tab="tabGroups">Nhóm hàng và biểu tượng</button></nav>
+  <nav id="tabs"><button data-tab="tabDevices" class="on">Thiết bị và kết nối</button><button data-tab="tabContent">Nội dung màn hình</button><button data-tab="tabPrices">Bảng giá</button><button data-tab="tabDesign">Thiết kế thẻ giá</button><button data-tab="tabGroups">Nhóm hàng và biểu tượng</button></nav>
   <span class="spacer"></span>
-  <button id="btnPrices">Bảng giá</button>
 </header>
 <main>
   <section id="tabDevices">
@@ -83,6 +97,64 @@
   <section id="tabContent" hidden>
   <div class="card"><div class="head"><b>Thiết bị</b> <select id="devSelect" style="min-width:260px"></select><span class="meta">Chọn thiết bị để gán nội dung cho từng ô.</span></div></div>
   <div id="devices"></div>
+  </section>
+  <section id="tabPrices" hidden>
+  <div class="card">
+    <div class="head">
+      <b style="font-size:16px">Sản phẩm</b><span class="meta" id="priceCount"></span>
+      <span class="spacer"></span>
+      <input id="pSearch" placeholder="Tìm mã máy, tên, nhãn hàng…" style="width:220px">
+      <button id="btnPAdd">Thêm sản phẩm</button>
+      <button id="btnPCol">Thêm cột</button>
+      <span class="colpick"><button id="btnPCols">Cột hiển thị ▾</button><div id="pCols" hidden></div></span>
+      <button id="btnPExport">Xuất CSV</button>
+      <button id="btnPush" class="primary">Gửi thẻ giá đã đổi</button>
+    </div>
+    <p class="meta" style="margin:6px 0 0">Sửa trực tiếp trong bảng; dòng tự lưu khi rời ô. Sửa "Giá chưa VAT" hoặc "VAT" thì giá gồm VAT tự tính lại; sửa "Giá gồm VAT" thì giá chưa VAT tính ngược. Bấm tiêu đề cột để sắp xếp.</p>
+    <div style="overflow:auto;max-height:560px;margin-top:8px"><table class="ptable" id="pTable"></table></div>
+  </div>
+  <div class="card">
+    <b>Lấy giá từ web</b>
+    <p class="meta" style="margin:4px 0">Điền "Link sản phẩm" và bật "Tự lấy giá" cho từng dòng. Ứng dụng đọc giá từ dữ liệu sản phẩm của trang (JSON-LD, thẻ meta); trang không có thì điền "Chữ gợi ý" là đoạn chữ đứng ngay trước giá, ví dụ "Giá bán".</p>
+    <div class="row">
+      <label>Kiểm tra mỗi <input type="number" id="wInterval" min="0" max="10080" style="width:80px"> phút</label><span class="meta">(0 = tắt, tối thiểu 15)</span>
+      <label><input type="checkbox" id="wVat"> Giá trên web đã gồm VAT</label>
+      <label><input type="checkbox" id="wPush"> Tự gửi lên màn khi giá đổi</label>
+      <label><input type="checkbox" id="wName"> Lấy tên từ web nếu tên đang trống</label>
+      <button id="btnWSave">Lưu cài đặt</button>
+      <button id="btnWCheck" class="primary">Kiểm tra ngay</button>
+    </div>
+    <div class="meta" id="wStatus" style="margin-top:6px"></div>
+  </div>
+  <div class="card">
+    <b>Nhập từ file</b>
+    <p class="meta" style="margin:4px 0">File CSV hoặc Excel (.xlsx) với các cột: <b>Mã máy</b>, <b>Tên</b>, Mã, Nhãn hàng, Nhóm, Bảo hành, Giá, VAT, Link. "Giá" là giá chưa VAT, "VAT" là phần trăm; có cột "Giá gồm VAT" thì dùng thẳng cột đó. Các cột khác (ví dụ "Khuyến mãi", "Giá cũ") được giữ thành cột tự thêm.</p>
+    <div class="row"><input type="file" id="priceFile" accept=".csv,.xlsx,.txt"><button id="btnTemplate">Tải file mẫu</button></div>
+    <div class="row">
+      <label>Gán bảng giá vào <select id="priceSlot"><option value="">(không tự gán)</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select> của các máy khớp mã</label>
+      <label><input type="checkbox" id="priceMerge" checked> Giữ các dòng cũ không có trong file</label>
+      <button id="btnImport" class="primary">Nhập file</button>
+    </div>
+    <div id="priceResult" class="meta" style="margin-top:8px"></div>
+  </div>
+  </section>
+  <section id="tabDesign" hidden>
+  <div class="card">
+    <div class="head">
+      <b style="font-size:16px">Thiết kế thẻ giá</b>
+      <select id="tSel" style="min-width:220px"></select>
+      <button id="btnTDup">Nhân bản</button>
+      <button id="btnTDel" class="danger">Xoá</button>
+      <span class="spacer"></span>
+      <button id="btnTSave" class="primary">Lưu mẫu</button>
+      <button id="btnTPush">Lưu và gửi các máy đã đổi</button>
+    </div>
+    <p class="meta" style="margin:6px 0 10px">Mỗi ô "Bảng giá sản phẩm" chọn một mẫu ở nhãn "Nội dung màn hình". Mẫu dựng sẵn sửa được nhưng không xoá được; muốn giữ bản gốc thì bấm "Nhân bản" rồi sửa bản sao.</p>
+    <div class="dz"><div class="form" id="tForm"></div>
+      <div class="pv"><div class="row" style="margin:0 0 8px"><label>Sản phẩm xem thử <select id="tCode"></select></label>
+        <label>Cỡ màn <select id="tSize"><option value="400x300">4,2" 400×300</option><option value="250x122">2,13" 250×122</option><option value="212x104">2,13" 212×104</option></select></label></div>
+        <img id="tPrev" alt="Xem trước"><div class="meta" id="tUsed" style="margin-top:6px"></div></div></div>
+  </div>
   </section>
   <section id="tabGroups" hidden>
   <div class="card">
@@ -113,19 +185,6 @@
   <p class="meta" id="dHint"></p>
   <div style="text-align:right"><button onclick="dlgDev.close()">Huỷ</button> <button class="primary" id="btnDevSave">Lưu</button></div>
 </dialog>
-<dialog id="dlgPrices" style="min-width:560px;max-width:720px">
-  <b>Bảng giá sản phẩm</b>
-  <p class="meta">File CSV hoặc Excel (.xlsx) với các cột: <b>Mã máy</b>, <b>Tên</b>, Mã, Nhãn hàng, Nhóm, Bảo hành, Giá, VAT. "Giá" là giá chưa VAT và "VAT" là phần trăm; nếu file có cột "Giá gồm VAT" thì dùng thẳng cột đó. Mã máy phải trùng với mã máy trong danh mục thiết bị.</p>
-  <div class="row"><input type="file" id="priceFile" accept=".csv,.xlsx,.txt"><button id="btnTemplate">Tải file mẫu</button><span class="meta">File mẫu có sẵn mã máy của các thiết bị trong danh mục; mở bằng Excel được.</span></div>
-  <div class="row">
-    <label>Gán bảng giá vào <select id="priceSlot"><option value="">(không tự gán)</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select> của các máy khớp mã</label>
-  </div>
-  <div class="row"><label><input type="checkbox" id="priceMerge"> Giữ các dòng cũ không có trong file</label></div>
-  <div class="row"><button id="btnImport" class="primary">Nhập file</button><span class="meta" id="priceCount"></span></div>
-  <div id="priceResult" class="meta" style="margin-top:8px"></div>
-  <p class="meta" style="margin-top:14px">Biểu tượng nhóm hàng và logo nhãn hàng: xem nhãn <a href="#" id="lnkGroups">Nhóm hàng và biểu tượng</a>.</p>
-  <div style="text-align:right;margin-top:10px"><button onclick="dlgPrices.close()">Đóng</button></div>
-</dialog>
 <div id="toast"></div>
 <div id="notices"></div>
 
@@ -147,10 +206,10 @@ async function api(method, url, body, raw) {
 async function refresh(force) {
   try { state = await api('GET', '/api/state'); } catch { return; }
   // Chỉ vẽ lại khi dữ liệu thật sự đổi (tránh tải lại ảnh xem trước mỗi 2 giây)
-  const key = JSON.stringify([state.devices.map(d => ({ ...d, job: null })), state.images, state.groups, Object.keys(state.prices).length]);
+  const key = JSON.stringify([state.devices.map(d => ({ ...d, job: null })), state.images, state.groups, Object.keys(state.prices).length, Object.keys(state.templates)]);
   if (force || (!editing && key !== lastKey)) { lastKey = key; render(); }
   else updateJobs();
-  renderTable(); renderGroups(); renderNotices();
+  renderTable(); renderGroups(); renderNotices(); renderPrices(); renderWeb(); renderDesignList();
   $('#log').textContent = state.log.map(l => `[${l.t}] ${l.device ? l.device + ': ' : ''}${l.msg}`).join('\n');
 }
 
@@ -217,6 +276,9 @@ function slotHtml(d, n) {
       <label><input type="checkbox" class="f-dither" ${c.dither === false ? '' : 'checked'}> Khuếch tán</label>
       <label>Sáng <input type="number" class="f-bright" step="0.1" min="0.3" max="2.5" value="${c.brightness ?? 1}"></label>
       <label>Tương phản <input type="number" class="f-contrast" step="0.1" min="0.3" max="2.5" value="${c.contrast ?? 1}"></label>
+    </div>
+    <div class="row f-price" ${c.type === 'price_tag' ? '' : 'hidden'}>
+      <label>Mẫu thẻ giá <select class="f-template">${Object.entries(state.templates).map(([k, v]) => `<option value="${k}" ${(c.template || 'default') === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
     </div>
     <div class="row f-claude" ${c.type === 'claude_usage' ? '' : 'hidden'}>
       <label>Tài khoản <input class="f-account" value="${esc(c.account || '')}" placeholder="tên hoặc email" style="width:190px"></label>
@@ -317,6 +379,7 @@ function slotCfg(el) {
     dither: el.querySelector('.f-dither').checked, brightness: +el.querySelector('.f-bright').value || 1, contrast: +el.querySelector('.f-contrast').value || 1,
   });
   if (type === 'claude_usage') cfg.account = el.querySelector('.f-account').value.trim();
+  if (type === 'price_tag') cfg.template = el.querySelector('.f-template').value;
   return cfg;
 }
 
@@ -327,7 +390,7 @@ document.addEventListener('change', async e => {
   const card = e.target.closest('.card[data-dev]'); if (!card) return;
   const id = card.dataset.dev, slot = e.target.closest('.slot');
   if (e.target.matches('.label, .note, .code')) { try { await api('PATCH', `/api/devices/${id}`, { label: card.querySelector('.label').value, note: card.querySelector('.note').value, code: card.querySelector('.code').value }); } catch {} editing = false; refresh(true); return; }
-  if (e.target.matches('.f-type')) { slot.querySelector('.f-image').hidden = e.target.value !== 'image'; slot.querySelector('.f-claude').hidden = e.target.value !== 'claude_usage'; }
+  if (e.target.matches('.f-type')) { slot.querySelector('.f-image').hidden = e.target.value !== 'image'; slot.querySelector('.f-claude').hidden = e.target.value !== 'claude_usage'; slot.querySelector('.f-price').hidden = e.target.value !== 'price_tag'; }
   if (e.target.matches('.f-upload') && e.target.files[0]) {
     const fd = new FormData(); fd.append('file', e.target.files[0]);
     const r = await api('POST', '/api/images', fd);
@@ -422,14 +485,12 @@ $('#btnExport').onclick = () => {
   a.download = 'danh-sach-thiet-bi.csv'; a.click(); URL.revokeObjectURL(a.href);
 };
 
-const dlgPrices = $('#dlgPrices');
 function iconOptions(sel) {
   return [['auto', 'Tự chọn theo tên'], ['none', 'Không hiện'], ...state.icons.map(i => [i.id, i.name])]
     .map(([v, n]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
 }
 let grpKey = '';
 function renderGroups() {
-  $('#priceCount').textContent = `Đang có ${Object.keys(state.prices).length} sản phẩm`;
   const key = JSON.stringify(state.groups);
   if (key === grpKey) return;          // không vẽ lại khi dữ liệu chưa đổi (giữ lựa chọn đang mở)
   grpKey = key;
@@ -467,21 +528,19 @@ $('#grpTable').onclick = async e => {
   const name = e.target.closest('tr[data-name]').dataset.name;
   if (confirm(`Xoá nhóm "${name}"?`)) await setGroup({ name, remove: true }, 'Đã xoá ' + name);
 };
-$('#lnkGroups').onclick = e => { e.preventDefault(); dlgPrices.close(); showTab('tabGroups'); };
 $('#btnTemplate').onclick = () => {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const rows = [['Mã máy', 'Tên', 'Mã', 'Nhãn hàng', 'Nhóm', 'Bảo hành', 'Giá', 'VAT']];
+  const rows = [['Mã máy', 'Tên', 'Mã', 'Nhãn hàng', 'Nhóm', 'Bảo hành', 'Giá', 'VAT', 'Link', ...(state.price_columns || [])]];
   const codes = state.devices.map(d => d.code).filter(Boolean);
   (codes.length ? codes : ['M0001', 'M0002']).forEach((c, i) => {
     const p = state.prices[c.toUpperCase()];
-    rows.push(p ? [c, p.name, p.sku, p.brand, p.group, p.warranty, p.price ?? '', p.vat ?? '']
+    rows.push(p ? [c, p.name, p.sku, p.brand, p.group, p.warranty, p.price ?? '', p.vat ?? '', (p.web || {}).url || '', ...(state.price_columns || []).map(n => (p.extra || {})[n] || '')]
                 : [c, i ? '' : 'Tên sản phẩm mẫu', i ? '' : 'SP-001', i ? '' : 'Nhãn hàng A', i ? '' : 'Nhóm 1', i ? '' : '12 tháng', i ? '' : 1500000, i ? '' : 10]);
   });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
   a.download = 'bang-gia-mau.csv'; a.click(); URL.revokeObjectURL(a.href);
 };
-$('#btnPrices').onclick = () => { renderGroups(); $('#priceResult').textContent = ''; dlgPrices.showModal(); };
 $('#btnImport').onclick = async () => {
   const f = $('#priceFile').files[0]; if (!f) { toast('Chưa chọn file'); return; }
   const fd = new FormData(); fd.append('file', f);
@@ -495,6 +554,274 @@ $('#btnImport').onclick = async () => {
     await refresh(true);
   } catch {}
 };
+// ---------- Bảng giá ----------
+const PCOLS = () => [
+  { k: 'code', t: 'Mã máy', w: 90 },
+  { k: 'device', t: 'Thiết bị', ro: true },
+  { k: 'name', t: 'Tên', w: 260 },
+  { k: 'sku', t: 'Mã', w: 100 },
+  { k: 'brand', t: 'Nhãn hàng', w: 110 },
+  { k: 'group', t: 'Nhóm', w: 110 },
+  { k: 'warranty', t: 'Bảo hành', w: 90 },
+  { k: 'price', t: 'Giá chưa VAT', w: 110, num: true },
+  { k: 'vat', t: 'VAT %', w: 55, num: true },
+  { k: 'price_vat', t: 'Giá gồm VAT', w: 115, num: true },
+  { k: 'url', t: 'Link sản phẩm', w: 200 },
+  { k: 'web_on', t: 'Tự lấy giá', check: true },
+  { k: 'hint', t: 'Chữ gợi ý', w: 90 },
+  { k: 'web', t: 'Giá web', ro: true },
+  ...(state.price_columns || []).map(n => ({ k: 'x:' + n, t: n, w: 130, extra: true })),
+];
+let pHidden = JSON.parse(localStorage.getItem('priceHidden') || '["hint"]');
+let pSort = { k: 'code', desc: false }, pKey = '', pNew = false;
+const fmtNum = n => n == null || n === '' ? '' : Number(n).toLocaleString('vi-VN');
+const devByCode = () => Object.fromEntries(state.devices.filter(d => d.code).map(d => [d.code.toUpperCase(), d]));
+
+function cellVal(code, it, k, devs) {
+  const w = it.web || {};
+  switch (k) {
+    case 'code': return code;
+    case 'device': { const d = devs[code]; return d ? d.label : '—'; }
+    case 'url': return w.url || '';
+    case 'web_on': return !!w.on;
+    case 'hint': return w.hint || '';
+    case 'web': return w.error ? 'lỗi' : w.price ? fmtNum(w.price) : '';
+    default: return k.startsWith('x:') ? (it.extra || {})[k.slice(2)] || '' : it[k] ?? '';
+  }
+}
+function renderPrices(force) {
+  if (!state) return;
+  const active = document.activeElement;
+  if (!force && active && active.closest && active.closest('#pTable')) return;      // đang sửa thì không vẽ lại
+  if (!force && document.querySelector('#pTable tr.dirty, #pTable tr.new')) return;
+  const q = $('#pSearch').value.trim().toLowerCase();
+  const key = JSON.stringify([state.prices, state.price_columns, pHidden, pSort, q, state.devices.map(d => [d.code, d.label])]);
+  if (!force && key === pKey) return;
+  pKey = key;
+  const devs = devByCode(), cols = PCOLS().filter(c => !pHidden.includes(c.k));
+  let rows = Object.entries(state.prices).filter(([c, it]) => !q || [c, it.name, it.sku, it.brand, it.group].join(' ').toLowerCase().includes(q));
+  rows.sort(([ca, a], [cb, b]) => {
+    let x = cellVal(ca, a, pSort.k, devs), y = cellVal(cb, b, pSort.k, devs);
+    if (['price', 'vat', 'price_vat'].includes(pSort.k)) { x = +x || 0; y = +y || 0; return (x - y) * (pSort.desc ? -1 : 1); }
+    return String(x).localeCompare(String(y), 'vi', { numeric: true }) * (pSort.desc ? -1 : 1);
+  });
+  $('#priceCount').textContent = `${Object.keys(state.prices).length} sản phẩm · ${Object.keys(state.prices).filter(c => devs[c]).length} khớp thiết bị`;
+  const head = '<tr>' + cols.map(c => `<th data-sort="${esc(c.k)}" class="${pSort.k === c.k ? 'sorted' + (pSort.desc ? ' desc' : '') : ''}">${esc(c.t)}</th>`).join('') + '<th></th></tr>';
+  const rowHtml = (code, it) => {
+    const w = it.web || {};
+    return `<tr data-code="${esc(code)}">` + cols.map(c => {
+      const v = cellVal(code, it, c.k, devs);
+      if (c.k === 'device') return `<td class="ro">${devs[code] ? esc(v) : '<span title="Chưa có thiết bị mang mã này">—</span>'}</td>`;
+      if (c.k === 'web') return `<td class="ro" title="${esc(w.error || w.how || '')}">${w.error ? '<span style="color:var(--acc)">lỗi</span>' : esc(v)}${w.checked ? `<div style="font-size:11px">${new Date(w.checked * 1000).toLocaleString('vi-VN')}</div>` : ''}</td>`;
+      if (c.check) return `<td style="text-align:center"><input type="checkbox" data-k="${c.k}" ${v ? 'checked' : ''}></td>`;
+      return `<td class="${c.num ? 'num' : ''}"><input data-k="${esc(c.k)}" value="${esc(c.num ? fmtNum(v) : v)}" style="width:${c.w}px" ${c.k === 'code' ? 'required' : ''}></td>`;
+    }).join('') + `<td style="white-space:nowrap">${w.url ? '<button data-pact="fetch">Lấy giá</button> ' : ''}<button data-pact="preview">Xem thẻ</button> <button data-pact="del" class="danger">Xoá</button></td></tr>`;
+  };
+  $('#pTable').innerHTML = head + (rows.length ? rows.map(([c, it]) => rowHtml(c, it)).join('')
+    : `<tr><td colspan="${cols.length + 1}" class="meta" style="padding:12px">Chưa có sản phẩm. Nhập file bên dưới hoặc bấm "Thêm sản phẩm".</td></tr>`);
+  $('#pCols').innerHTML = PCOLS().map(c => `<label><input type="checkbox" data-col="${esc(c.k)}" ${pHidden.includes(c.k) ? '' : 'checked'}> ${esc(c.t)}${c.extra ? ` <a href="#" data-delcol="${esc(c.t)}" style="color:var(--acc)">xoá cột</a>` : ''}</label>`).join('');
+}
+function rowData(tr) {
+  const old = state.prices[tr.dataset.code] || {}, b = { extra: { ...(old.extra || {}) }, web: { ...(old.web || {}) } };
+  for (const k of ['name', 'sku', 'brand', 'group', 'warranty']) b[k] = old[k] ?? '';
+  b.price = old.price; b.vat = old.vat; b.price_vat = old.price_vat;
+  tr.querySelectorAll('[data-k]').forEach(i => {
+    const k = i.dataset.k, v = i.type === 'checkbox' ? i.checked : i.value.trim();
+    if (k === 'code') b.code = v;
+    else if (k === 'url') b.web.url = v;
+    else if (k === 'web_on') b.web.on = v;
+    else if (k === 'hint') b.web.hint = v;
+    else if (k.startsWith('x:')) b.extra[k.slice(2)] = v;
+    else if (['price', 'price_vat'].includes(k)) b[k] = v.replace(/[^\d]/g, '') || null;
+    else if (k === 'vat') b[k] = v === '' ? null : v.replace(',', '.');
+    else b[k] = v;
+  });
+  if (b.web.url && !old.web && !tr.querySelector('[data-k="web_on"]')) b.web.on = true;
+  return b;
+}
+async function saveRow(tr, changedKey) {
+  const b = rowData(tr);
+  if (!b.code) { toast('Cần nhập mã máy'); return; }
+  if (changedKey === 'price_vat') b.prefer = 'price_vat';
+  try {
+    await api('PUT', '/api/prices/' + encodeURIComponent(tr.dataset.code || '_'), b);
+    tr.classList.remove('dirty', 'new'); pNew = false;
+    await refresh(); renderPrices(true);
+  } catch {}
+}
+$('#pTable').addEventListener('input', e => e.target.closest('tr').classList.add('dirty'));
+$('#pTable').addEventListener('change', e => { const tr = e.target.closest('tr[data-code]'); if (tr && (tr.dataset.code || e.target.dataset.k === 'code')) saveRow(tr, e.target.dataset.k); });
+$('#pTable').addEventListener('click', async e => {
+  const th = e.target.closest('th[data-sort]');
+  if (th) { pSort = { k: th.dataset.sort, desc: pSort.k === th.dataset.sort ? !pSort.desc : false }; return renderPrices(true); }
+  const b = e.target.closest('button[data-pact]'); if (!b) return;
+  const code = b.closest('tr').dataset.code;
+  if (b.dataset.pact === 'del') { if (code && confirm(`Xoá sản phẩm của mã máy ${code}?`)) { try { await api('DELETE', '/api/prices/' + encodeURIComponent(code)); } catch {} } refresh(true).then(() => renderPrices(true)); }
+  if (b.dataset.pact === 'fetch') {
+    b.disabled = true; b.textContent = 'Đang lấy…';
+    try { const r = await api('POST', '/api/price-web/check', { code }); toast(r.errors.length ? r.errors[0] : r.changed.length ? 'Giá đổi: ' + r.changed[0] : 'Giá web không đổi'); } catch {}
+    await refresh(); renderPrices(true);
+  }
+  if (b.dataset.pact === 'preview') { showTab('tabDesign'); $('#tCode').value = code; previewDesign(); }
+});
+$('#pSearch').oninput = () => renderPrices(true);
+$('#btnPAdd').onclick = () => {
+  if (pNew) return;
+  const cols = PCOLS().filter(c => !pHidden.includes(c.k)), tr = document.createElement('tr');
+  tr.className = 'new'; tr.dataset.code = '';
+  tr.innerHTML = cols.map(c => c.ro ? '<td class="ro"></td>' : c.check ? `<td style="text-align:center"><input type="checkbox" data-k="${c.k}" checked></td>`
+    : `<td class="${c.num ? 'num' : ''}"><input data-k="${esc(c.k)}" style="width:${c.w}px" placeholder="${c.k === 'code' ? 'Mã máy *' : ''}"></td>`).join('') + '<td><button data-pact="del">Huỷ</button></td>';
+  $('#pTable').querySelector('tr').after(tr); pNew = true; tr.querySelector('[data-k="code"]').focus();
+  toast('Nhập mã máy trước; dòng tự lưu khi rời ô');
+};
+$('#btnPCols').onclick = () => $('#pCols').hidden = !$('#pCols').hidden;
+document.addEventListener('click', e => { if (!e.target.closest('.colpick')) $('#pCols').hidden = true; });
+$('#pCols').onchange = e => {
+  const k = e.target.dataset.col; if (!k) return;
+  pHidden = e.target.checked ? pHidden.filter(x => x !== k) : [...pHidden, k];
+  localStorage.setItem('priceHidden', JSON.stringify(pHidden)); renderPrices(true);
+};
+$('#pCols').onclick = async e => {
+  const n = e.target.dataset.delcol; if (!n) return; e.preventDefault();
+  if (confirm(`Xoá cột "${n}" và dữ liệu của cột này ở mọi sản phẩm?`)) { try { await api('POST', '/api/price-columns', { remove: n }); } catch {} await refresh(); renderPrices(true); }
+};
+$('#btnPCol').onclick = async () => {
+  const n = (prompt('Tên cột mới (ví dụ "Khuyến mãi", "Giá cũ", "Cấu hình"):') || '').trim(); if (!n) return;
+  try { await api('POST', '/api/price-columns', { add: [n] }); pHidden = pHidden.filter(x => x !== 'x:' + n); await refresh(); renderPrices(true); toast('Đã thêm cột ' + n); } catch {}
+};
+$('#btnPExport').onclick = () => {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', ex = state.price_columns || [];
+  const rows = [['Mã máy', 'Tên', 'Mã', 'Nhãn hàng', 'Nhóm', 'Bảo hành', 'Giá', 'VAT', 'Giá gồm VAT', 'Link', ...ex]]
+    .concat(Object.entries(state.prices).map(([c, p]) => [c, p.name, p.sku, p.brand, p.group, p.warranty, p.price ?? '', p.vat ?? '', p.price_vat ?? '', (p.web || {}).url || '', ...ex.map(n => (p.extra || {})[n] || '')]));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+  a.download = 'bang-gia.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+$('#btnPush').onclick = async () => {
+  try {
+    const r = await api('POST', '/api/prices/push');
+    toast(r.queued.length ? 'Đang gửi: ' + r.queued.join(', ') : 'Không có thẻ giá nào thay đổi so với lần gửi trước');
+    if (r.skipped.length) toast('Bỏ qua: ' + r.skipped.join('; '));
+    r.queued.forEach(x => { const d = state.devices.find(d => x.startsWith((d.code || d.label) + ' ')); if (d) notify(d.id, 'Gửi thẻ giá'); });
+  } catch {}
+};
+
+// ---------- Lấy giá từ web ----------
+let webInit = false;
+function renderWeb() {
+  const s = state.price_web; if (!s) return;
+  if (!webInit) { $('#wInterval').value = s.interval_min; $('#wVat').checked = s.vat_included; $('#wPush').checked = s.auto_push; $('#wName').checked = s.fill_name; webInit = true; }
+  const n = Object.values(state.prices).filter(p => (p.web || {}).url).length, on = Object.values(state.prices).filter(p => (p.web || {}).url && p.web.on).length;
+  const next = s.interval_min && s.last_run ? new Date((s.last_run + s.interval_min * 60) * 1000).toLocaleString('vi-VN') : '';
+  $('#wStatus').textContent = `${n} dòng có link, ${on} dòng bật tự lấy giá. ` + (state.web_busy ? 'Đang kiểm tra…' :
+    (s.last_run ? `Lần kiểm tra cuối ${new Date(s.last_run * 1000).toLocaleString('vi-VN')}: ${s.last_summary}. ` : 'Chưa kiểm tra lần nào. ') + (s.interval_min ? (next ? `Lần tới khoảng ${next}.` : 'Sẽ kiểm tra trong vài phút.') : 'Tự kiểm tra đang tắt.'));
+  $('#btnWCheck').disabled = !!state.web_busy;
+}
+$('#btnWSave').onclick = async () => {
+  try { await api('PUT', '/api/price-web', { interval_min: +$('#wInterval').value || 0, vat_included: $('#wVat').checked, auto_push: $('#wPush').checked, fill_name: $('#wName').checked }); webInit = false; await refresh(); toast('Đã lưu cài đặt lấy giá web'); } catch {}
+};
+$('#btnWCheck').onclick = async () => { try { await api('POST', '/api/price-web/check', {}); toast('Đang kiểm tra giá web; kết quả ghi ở Nhật ký'); await refresh(); } catch {} };
+
+// ---------- Thiết kế thẻ giá ----------
+const TLABEL = {
+  name: ['Tên mẫu', 'text'],
+  _h: 'Tiêu đề',
+  header: ['Kiểu dải tiêu đề', { black: 'Nền đen', red: 'Nền đỏ', line: 'Gạch chân', none: 'Không có' }],
+  header_left: ['Chữ bên trái', { brand: 'Nhãn hàng', group: 'Nhóm hàng', custom: 'Chữ tự đặt', none: 'Không' }],
+  header_text: ['Chữ tự đặt', 'text'],
+  header_right: ['Chữ bên phải', { sku: 'Mã sản phẩm', code: 'Mã máy', none: 'Không' }],
+  _n: 'Tên và biểu tượng',
+  logo: ['Biểu tượng nhóm', { right: 'Bên phải', left: 'Bên trái', none: 'Không hiện' }],
+  logo_size: ['Cỡ biểu tượng', 'range:48:150'],
+  name_size: ['Cỡ chữ tên (tối đa)', 'range:16:60'],
+  name_lines: ['Số dòng tên tối đa', 'range:1:4'],
+  sub_field: ['Dòng phụ dưới tên', 'field'],
+  badge_field: ['Ô nổi bật (đỏ)', 'field'],
+  _p: 'Giá',
+  price_size: ['Cỡ chữ giá (tối đa)', 'range:30:90'],
+  price_color: ['Màu giá', { red: 'Đỏ', black: 'Đen' }],
+  price_style: ['Kiểu giá', { text: 'Chữ', box: 'Nền màu, chữ trắng' }],
+  price_align: ['Căn giá', { left: 'Trái', center: 'Giữa', right: 'Phải' }],
+  currency: ['Đơn vị tiền', { '₫': '₫', 'đ': 'đ', 'VNĐ': 'VNĐ', '': '(không)' }],
+  old_price_field: ['Giá cũ (gạch ngang)', 'field'],
+  warranty: ['Hiện bảo hành', 'check'],
+  warranty_label: ['Chữ trước bảo hành', 'text'],
+  _f: 'Chân thẻ',
+  vat_note: ['Ghi chú VAT', { full: 'Đầy đủ (kèm giá chưa VAT)', short: '"Giá đã gồm VAT"', none: 'Không' }],
+  footer_text: ['Dòng chữ chân thẻ', 'text'],
+  qr: ['Mã QR link sản phẩm', { none: 'Không', right: 'Góc phải', left: 'Góc trái' }],
+  show_code: ['Hiện mã máy', 'check'],
+  border: ['Viền quanh thẻ', 'check'],
+};
+let tCur = 'default', tListKey = '', tTimer = null, tBuilt = false;
+function fieldOptions(sel) {
+  const base = [['', '(không)'], ['sku', 'Mã sản phẩm'], ['brand', 'Nhãn hàng'], ['group', 'Nhóm hàng'], ['warranty', 'Bảo hành'], ['code', 'Mã máy'], ['url', 'Link sản phẩm']];
+  const ex = (state.price_columns || []).map(n => [n, 'Cột: ' + n]);
+  if (sel && ![...base, ...ex].some(([v]) => v === sel)) ex.push([sel, 'Cột: ' + sel + ' (chưa có)']);
+  return [...base, ...ex].map(([v, n]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+function buildForm(tpl) {
+  $('#tForm').innerHTML = Object.entries(TLABEL).map(([k, d]) => {
+    if (typeof d === 'string') return `<h4>${esc(d)}</h4>`;
+    const [label, kind] = d, v = tpl[k];
+    let ctl;
+    if (kind === 'text') ctl = `<input data-t="${k}" value="${esc(v)}">`;
+    else if (kind === 'check') ctl = `<input type="checkbox" data-t="${k}" ${v ? 'checked' : ''} style="justify-self:start">`;
+    else if (kind === 'field') ctl = `<select data-t="${k}">${fieldOptions(v)}</select>`;
+    else if (typeof kind === 'string' && kind.startsWith('range')) { const [, mn, mx] = kind.split(':'); ctl = `<span style="display:flex;gap:8px;align-items:center"><input type="range" data-t="${k}" min="${mn}" max="${mx}" value="${v}" style="flex:1"><b data-v="${k}" style="width:28px">${v}</b></span>`; }
+    else ctl = `<select data-t="${k}">${Object.entries(kind).map(([o, n]) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+    return `<label for="">${esc(label)}</label>${ctl}`;
+  }).join('');
+  syncHeaderText();
+}
+function syncHeaderText() { const ht = $('#tForm [data-t="header_text"]'), hl = $('#tForm [data-t="header_left"]'); if (ht && hl) ht.disabled = hl.value !== 'custom'; }
+function formTpl() {
+  const t = {};
+  $('#tForm').querySelectorAll('[data-t]').forEach(i => t[i.dataset.t] = i.type === 'checkbox' ? i.checked : i.type === 'range' ? +i.value : i.value);
+  return t;
+}
+function renderDesignList(force) {
+  if (!state) return;
+  const key = JSON.stringify([state.templates, Object.keys(state.prices), state.price_columns]);
+  if (!force && key === tListKey) return;
+  tListKey = key;
+  if (!state.templates[tCur]) tCur = 'default';
+  $('#tSel').innerHTML = Object.entries(state.templates).map(([k, v]) => `<option value="${k}" ${k === tCur ? 'selected' : ''}>${esc(v.name)}${['default', 'khuyen-mai', 'toi-gian', 'qr'].includes(k) ? ' (dựng sẵn)' : ''}</option>`).join('');
+  const cur = $('#tCode').value;
+  $('#tCode').innerHTML = (Object.keys(state.prices).length ? '' : '<option value="">(sản phẩm mẫu)</option>') + Object.entries(state.prices).map(([c, p]) => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(c)} — ${esc(p.name.slice(0, 40))}</option>`).join('');
+  if (!tBuilt || force) { buildForm(state.templates[tCur]); tBuilt = true; previewDesign(); }
+  const used = state.devices.flatMap(d => Object.entries(d.slots || {}).filter(([, c]) => c.type === 'price_tag' && (c.template || 'default') === tCur).map(([n]) => `${d.code || d.label} / Slot ${n}`));
+  $('#tUsed').textContent = used.length ? 'Đang dùng ở: ' + used.join(', ') : 'Chưa ô nào dùng mẫu này.';
+}
+async function previewDesign() {
+  const [width, height] = $('#tSize').value.split('x').map(Number);
+  try {
+    const r = await api('POST', '/api/templates/preview', { template: formTpl(), code: $('#tCode').value, width, height }, true);
+    const url = URL.createObjectURL(await r.blob()), img = $('#tPrev');
+    if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+    img.src = url; img.style.maxWidth = width * 2 + 'px';
+  } catch {}
+}
+$('#tForm').addEventListener('input', e => {
+  if (e.target.type === 'range') $(`#tForm [data-v="${e.target.dataset.t}"]`).textContent = e.target.value;
+  syncHeaderText(); clearTimeout(tTimer); tTimer = setTimeout(previewDesign, 250);
+});
+$('#tForm').addEventListener('change', () => { syncHeaderText(); clearTimeout(tTimer); tTimer = setTimeout(previewDesign, 100); });
+$('#tCode').onchange = previewDesign; $('#tSize').onchange = previewDesign;
+$('#tSel').onchange = () => { tCur = $('#tSel').value; buildForm(state.templates[tCur]); previewDesign(); renderDesignList(true); };
+async function saveTpl() { await api('PUT', '/api/templates/' + tCur, formTpl()); await refresh(); renderDesignList(true); toast('Đã lưu mẫu ' + formTpl().name); }
+$('#btnTSave').onclick = () => saveTpl().catch(() => {});
+$('#btnTPush').onclick = async () => { try { await saveTpl(); $('#btnPush').click(); } catch {} };
+$('#btnTDup').onclick = async () => {
+  const t = formTpl(), name = (prompt('Tên mẫu mới:', t.name + ' (bản sao)') || '').trim(); if (!name) return;
+  const id = 'm' + Date.now().toString(36);
+  try { await api('PUT', '/api/templates/' + id, { ...t, name }); tCur = id; await refresh(); renderDesignList(true); toast('Đã tạo mẫu ' + name); } catch {}
+};
+$('#btnTDel').onclick = async () => {
+  if (!confirm(`Xoá mẫu "${state.templates[tCur].name}"? Các ô đang dùng mẫu này sẽ quay về mẫu mặc định.`)) return;
+  try { await api('DELETE', '/api/templates/' + tCur); tCur = 'default'; await refresh(); renderDesignList(true); } catch {}
+};
+
 refresh(true);
 (async function loop() { await refresh(); setTimeout(loop, busy() ? 700 : 2000); })();
 </script>

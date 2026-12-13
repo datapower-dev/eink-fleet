@@ -21,6 +21,7 @@ COLUMNS = {
     "price": ("gia", "giaban", "dongia", "giachuavat", "giatruocvat", "price"),
     "vat": ("vat", "thue", "thuevat", "thuesuat", "vatpercent"),
     "price_vat": ("giagomvat", "giacovat", "giasauvat", "giadagomvat", "pricevat"),
+    "url": ("link", "linksanpham", "url", "duongdan", "web", "trangweb"),
 }
 _LOOKUP = {alias: field for field, aliases in COLUMNS.items() for alias in aliases}
 
@@ -184,8 +185,8 @@ def _rows(filename: str, data: bytes) -> list[list]:
     return list(csv.reader(io.StringIO(text), dialect))
 
 
-def parse(filename: str, data: bytes) -> tuple[dict[str, dict], list[str]]:
-    """Trả về ({mã máy: sản phẩm}, [cảnh báo])."""
+def parse(filename: str, data: bytes) -> tuple[dict[str, dict], list[str], list[str]]:
+    """Trả về ({mã máy: sản phẩm}, [cảnh báo], [cột tự thêm]). Cột không nhận ra được giữ làm cột tự thêm."""
     rows = [r for r in _rows(filename, data) if any(c not in (None, "") for c in r)]
     if not rows:
         raise ValueError("File trống")
@@ -198,6 +199,8 @@ def parse(filename: str, data: bytes) -> tuple[dict[str, dict], list[str]]:
         raise ValueError('Thiếu cột "Mã máy"')
     if "name" not in header:
         raise ValueError('Thiếu cột "Tên"')
+    used = set(header.values())
+    extras = {i: str(h).strip() for i, h in enumerate(rows[0]) if i not in used and str(h or "").strip()}
     out, warn = {}, []
     for n, r in enumerate(rows[1:], start=2):
         get = lambda f: r[header[f]] if f in header and header[f] < len(r) else None   # noqa: E731
@@ -217,8 +220,12 @@ def parse(filename: str, data: bytes) -> tuple[dict[str, dict], list[str]]:
             "brand": str(get("brand") or "").strip(), "warranty": str(get("warranty") or "").strip(),
             "group": str(get("group") or "").strip(),
             "price": price, "vat": vat, "price_vat": price_vat,
+            "extra": {n: str(r[i]).strip() for i, n in extras.items() if i < len(r) and r[i] not in (None, "")},
         }
-    return out, warn
+        url = str(get("url") or "").strip()
+        if url.lower().startswith(("http://", "https://")):
+            out[code]["web"] = {"url": url, "on": True, "hint": ""}
+    return out, warn, list(extras.values())
 
 
 def load() -> dict[str, dict]:
@@ -234,5 +241,84 @@ def get(code: str) -> dict | None:
     return load().get(norm_code(code))
 
 
-def money(n: int | None) -> str:
-    return "—" if n is None else f"{n:,}".replace(",", ".") + " ₫"
+def money(n: int | None, currency: str = "₫") -> str:
+    if n is None:
+        return "—"
+    s = f"{n:,}".replace(",", ".")
+    return f"{s} {currency}" if currency else s
+
+
+# ---------- Cột tự thêm và sửa từng dòng ----------
+
+COLUMNS_FILE = STORE.parent / "price_columns.json"
+FIELDS = ("name", "sku", "brand", "group", "warranty")
+
+
+def columns() -> list[str]:
+    try:
+        return list(json.loads(COLUMNS_FILE.read_text("utf-8")))
+    except (OSError, ValueError):
+        return []
+
+
+def _save_columns(cols: list[str]) -> None:
+    COLUMNS_FILE.parent.mkdir(exist_ok=True)
+    COLUMNS_FILE.write_text(json.dumps(cols, ensure_ascii=False), "utf-8")
+
+
+def add_columns(names) -> list[str]:
+    cols = columns()
+    for n in names:
+        n = str(n).strip()[:40]
+        if n and n not in cols:
+            cols.append(n)
+    _save_columns(cols)
+    return cols
+
+
+def remove_column(name: str) -> list[str]:
+    cols = [c for c in columns() if c != name]
+    _save_columns(cols)
+    items = load()
+    for it in items.values():
+        it.get("extra", {}).pop(name, None)
+    save(items)
+    return cols
+
+
+def normalize(b: dict) -> dict:
+    """Chuẩn hoá một dòng nhận từ giao diện. Giá gồm VAT tính lại từ giá chưa VAT nếu có."""
+    item = {k: str(b.get(k) or "").strip()[:300] for k in FIELDS}
+    price, vat, price_vat = _money(b.get("price")), _percent(b.get("vat")), _money(b.get("price_vat"))
+    if b.get("prefer") == "price_vat" and price_vat is not None:      # sửa tay giá gồm VAT: tính ngược giá chưa VAT
+        price = round(price_vat / (1 + vat / 100)) if vat else None
+    elif price is not None:
+        price_vat = round(price * (1 + (vat or 0) / 100))
+    item.update(price=price, vat=vat, price_vat=price_vat)
+    item["extra"] = {str(k)[:40]: str(v).strip()[:300] for k, v in (b.get("extra") or {}).items() if str(v).strip()}
+    w = b.get("web") or {}
+    if w.get("url"):
+        item["web"] = {"url": str(w["url"]).strip()[:500], "on": bool(w.get("on")), "hint": str(w.get("hint") or "").strip()[:60],
+                       **{k: w[k] for k in ("checked", "price", "how", "error") if k in w}}
+    return item
+
+
+def upsert(old_code: str, b: dict) -> str:
+    code = norm_code(b.get("code") or old_code)
+    if not code:
+        raise ValueError("Thiếu mã máy")
+    items = load()
+    old = norm_code(old_code)
+    if code != old and code in items:
+        raise ValueError(f"Mã máy {code} đã có trong bảng giá")
+    if old and old != code:
+        items.pop(old, None)
+    items[code] = normalize(b)
+    save(items)
+    return code
+
+
+def delete(code: str) -> None:
+    items = load()
+    items.pop(norm_code(code), None)
+    save(items)

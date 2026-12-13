@@ -10,7 +10,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import ble, prices, protocol as P, render, sources
+from . import design, webprice, ble, prices, protocol as P, render, sources
 
 try:                                    # cho phép mở ảnh HEIC của iPhone nếu có thư viện
     import pillow_heif
@@ -154,7 +154,7 @@ async def api_state(_r: web.Request) -> web.Response:
     return web.json_response({
         "devices": [public(d) for d in devices.values()],
         "sources": sources.SOURCE_TYPES, "images": images, "log": log[-60:],
-        "screens": P.SCREEN_NAMES, "min_interval": MIN_INTERVAL, "prices": prices.load(), "groups": prices.groups(), "icons": __import__("eink.icons", fromlist=["x"]).listing(),
+        "screens": P.SCREEN_NAMES, "min_interval": MIN_INTERVAL, "prices": prices.load(), "price_columns": prices.columns(), "templates": design.load(), "price_web": webprice.settings(), "web_busy": web_lock.locked(), "template_schema": {k: list(v[2]) if isinstance(v[2], tuple) and isinstance(v[2][0], str) else None for k, v in design.SCHEMA.items()}, "groups": prices.groups(), "icons": __import__("eink.icons", fromlist=["x"]).listing(),
     })
 
 
@@ -298,12 +298,14 @@ async def api_import_prices(r: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text="Thiếu file")
     data = await part.read(decode=False)
     try:
-        items, warn = await asyncio.to_thread(prices.parse, part.filename, bytes(data))
+        items, warn, extras = await asyncio.to_thread(prices.parse, part.filename, bytes(data))
     except Exception as e:      # noqa: BLE001
         raise web.HTTPBadRequest(text=f"Không đọc được file: {e}")
     merged = prices.load() if r.query.get("merge") == "1" else {}
     merged.update(items)
     prices.save(merged)
+    if extras:
+        prices.add_columns(extras)
     by_code = {prices.norm_code(d.get("code")): d for d in devices.values() if d.get("code")}
     matched = [c for c in items if c in by_code]
     slot = r.query.get("slot", "")
@@ -347,12 +349,140 @@ async def api_upload_logo(r: web.Request) -> web.Response:
     return web.json_response({"slug": slug})
 
 
+async def api_price_put(r: web.Request) -> web.Response:
+    """Thêm hoặc sửa một dòng bảng giá. URL mang mã máy cũ ("_" khi thêm mới), body mang dữ liệu mới."""
+    old = r.match_info["code"]
+    try:
+        code = prices.upsert("" if old == "_" else old, await r.json())
+    except ValueError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    return web.json_response({"code": code, "item": prices.get(code)})
+
+
+async def api_price_delete(r: web.Request) -> web.Response:
+    prices.delete(r.match_info["code"])
+    return web.json_response({"ok": True})
+
+
+async def api_price_columns(r: web.Request) -> web.Response:
+    """Body: {add: [tên cột]} hoặc {remove: tên cột}."""
+    b = await r.json()
+    cols = prices.remove_column(str(b["remove"])) if b.get("remove") else prices.add_columns(b.get("add") or [])
+    return web.json_response(cols)
+
+
+async def api_prices_push(_r: web.Request) -> web.Response:
+    """Gửi lại thẻ giá cho các máy có nội dung thay đổi so với lần gửi trước."""
+    return web.json_response(await push_changed())
+
+
+async def push_changed(codes: set[str] | None = None) -> dict:
+    """codes: chỉ gửi cho các máy mang mã này (None = mọi máy có thẻ giá thay đổi)."""
+    queued, skipped = [], []
+    for dev in devices.values():
+        if codes is not None and prices.norm_code(dev.get("code")) not in codes:
+            continue
+        for slot, cfg in sorted(dev.get("slots", {}).items()):
+            if cfg.get("type") != "price_tag":
+                continue
+            sig = await asyncio.to_thread(sources.signature, cfg, dev)
+            if dev.get("sent", {}).get(slot, {}).get("sig") == sig:
+                continue
+            try:
+                await send_slot(dev, slot, show=True)
+                queued.append(f"{dev.get('code') or dev['label']} / Slot {slot}")
+            except web.HTTPException as e:
+                skipped.append(f"{dev.get('code') or dev['label']}: {e.text}")
+            break                                  # mỗi máy một việc; ô còn lại gửi ở lượt sau
+    return {"queued": queued, "skipped": skipped}
+
+
+web_lock = asyncio.Lock()
+
+
+async def run_web_check(codes: list[str] | None = None) -> dict:
+    if web_lock.locked():
+        raise web.HTTPConflict(text="Đang kiểm tra giá web, chờ một chút")
+    async with web_lock:
+        res = await webprice.check(codes)
+    note(f"Lấy giá web: {res['summary']}")
+    for line in res["changed"]:
+        note("Giá đổi " + line)
+    if res["changed"] and webprice.settings()["auto_push"]:
+        pushed = await push_changed({line.split(":")[0] for line in res["changed"]})
+        if pushed["queued"]:
+            note("Tự gửi thẻ giá: " + ", ".join(pushed["queued"]))
+    return res
+
+
+async def web_scheduler() -> None:
+    await asyncio.sleep(40)
+    while True:
+        s = webprice.settings()
+        if s["interval_min"] and time.time() - s["last_run"] >= s["interval_min"] * 60 and not web_lock.locked():
+            try:
+                await run_web_check()
+            except Exception as e:      # noqa: BLE001
+                note(f"Lấy giá web lỗi: {getattr(e, 'text', e)}")
+                webprice.save_settings({"last_run": time.time(), "last_summary": f"lỗi: {e}"})
+        await asyncio.sleep(60)
+
+
+async def api_web_settings(r: web.Request) -> web.Response:
+    return web.json_response(webprice.save_settings(await r.json()))
+
+
+async def api_web_check(r: web.Request) -> web.Response:
+    """Body: {code?}. Có mã thì kiểm tra ngay một dòng và trả kết quả; không có thì kiểm tra tất cả ở nền."""
+    b = await r.json() if r.can_read_body else {}
+    if b.get("code"):
+        return web.json_response(await run_web_check([prices.norm_code(b["code"])]))
+    if web_lock.locked():
+        raise web.HTTPConflict(text="Đang kiểm tra giá web")
+    asyncio.create_task(run_web_check())
+    return web.json_response({"started": True})
+
+
+async def api_template_put(r: web.Request) -> web.Response:
+    try:
+        tid = design.save_one(r.match_info["tid"], await r.json())
+    except ValueError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    return web.json_response({"id": tid})
+
+
+async def api_template_delete(r: web.Request) -> web.Response:
+    try:
+        design.delete(r.match_info["tid"])
+    except ValueError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    for dev in devices.values():                   # ô đang dùng mẫu bị xoá quay về mẫu mặc định
+        for cfg in dev.get("slots", {}).values():
+            if cfg.get("template") == r.match_info["tid"]:
+                cfg.pop("template")
+    save()
+    return web.json_response({"ok": True})
+
+
+async def api_template_preview(r: web.Request) -> web.Response:
+    """Body: {template: {...}, code?: mã máy, width?, height?}. Trả ảnh xem trước của thẻ giá."""
+    b = await r.json()
+    code = prices.norm_code(b.get("code"))
+    item = prices.get(code) if code else None
+    if item is None:
+        items = prices.load()
+        code, item = next(iter(items.items()), ("M0001", design.SAMPLE))
+    w, h = int(b.get("width") or 400), int(b.get("height") or 300)
+    q = await asyncio.to_thread(design.draw, item, design.clean(b.get("template") or {}), w, h, 3, code)
+    return web.Response(body=render.preview_png(q), content_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 async def api_set_logo(r: web.Request) -> web.Response:
     """Chọn biểu tượng vẽ sẵn cho nhóm, hoặc tạo/xoá nhóm. Body: {name, mode?, remove?}.
 
     mode: "auto" (tự chọn theo tên), "none" (không hiện), hoặc id biểu tượng trong /api/icons.
     """
-    from . import icons
+    from . import design, icons
     body = await r.json()
     mode = body.get("mode")
     if mode and mode not in ("auto", "none") and mode not in icons.ICONS:
@@ -382,7 +512,7 @@ async def api_logo(r: web.Request) -> web.Response:
 
 
 async def api_icon(r: web.Request) -> web.Response:
-    from . import icons
+    from . import design, icons
     if r.match_info["id"] not in icons.ICONS:
         raise web.HTTPNotFound()
     return _png(icons.render(r.match_info["id"]))
@@ -404,6 +534,7 @@ async def local_only(request: web.Request, handler):
 
 async def on_start(app: web.Application) -> None:
     app["scheduler"] = asyncio.create_task(scheduler())
+    app["web_scheduler"] = asyncio.create_task(web_scheduler())
 
 
 def main() -> None:
@@ -426,6 +557,15 @@ def main() -> None:
         web.post("/api/logos", api_upload_logo),
         web.get("/api/logos/{slug}.png", api_logo),
         web.put("/api/logos", api_set_logo),
+        web.put("/api/prices/{code}", api_price_put),
+        web.delete("/api/prices/{code}", api_price_delete),
+        web.post("/api/price-columns", api_price_columns),
+        web.post("/api/prices/push", api_prices_push),
+        web.put("/api/price-web", api_web_settings),
+        web.post("/api/price-web/check", api_web_check),
+        web.put("/api/templates/{tid}", api_template_put),
+        web.delete("/api/templates/{tid}", api_template_delete),
+        web.post("/api/templates/preview", api_template_preview),
         web.get("/api/icons/{id}.png", api_icon),
     ])
     note(f"Mở http://{HOST}:{PORT} để quản lý")
