@@ -65,15 +65,13 @@ def render_price_tag(cfg: dict, w: int, h: int, colors: int, dev: dict) -> Image
 
     # Logo nhóm sản phẩm (hoặc nhãn hàng) ở góc phải, tên sản phẩm chừa chỗ cho logo
     name_w = w - 2 * pad
-    logo = prices.logo_path(item)
-    if logo:
+    lg = prices.logo_image(item)
+    if lg:
         box_w, box_h = 96, 72
-        with Image.open(logo) as lg:
-            lg = lg.convert("RGBA")
-            lg.thumbnail((box_w, box_h), Image.LANCZOS)
-            bg = Image.new("RGBA", lg.size, WHITE + (255,))
-            bg.alpha_composite(lg)
-            img.paste(bg.convert("RGB"), (w - pad - lg.width, 50 + (box_h - lg.height) // 2))
+        lg.thumbnail((box_w, box_h), Image.LANCZOS)
+        bg = Image.new("RGBA", lg.size, WHITE + (255,))
+        bg.alpha_composite(lg)
+        img.paste(bg.convert("RGB"), (w - pad - lg.width, 50 + (box_h - lg.height) // 2))
         name_w -= box_w + 10
 
     # Tên sản phẩm
@@ -193,8 +191,7 @@ def signature(cfg: dict, dev: dict | None = None) -> str:
     if kind == "price_tag":
         code = prices.norm_code((dev or {}).get("code"))
         item = prices.get(code) if code else None
-        logo = prices.logo_path(item) if item else None
-        return f"price|{code}|{item}|{logo.stat().st_mtime if logo else 0}"
+        return f"price|{code}|{item}|{prices.logo_signature(item) if item else 0}"
     if kind == "image":
         p = IMAGE_DIR / Path(cfg.get("file", "")).name
         mt = p.stat().st_mtime if p.is_file() else 0

@@ -154,7 +154,7 @@ async def api_state(_r: web.Request) -> web.Response:
     return web.json_response({
         "devices": [public(d) for d in devices.values()],
         "sources": sources.SOURCE_TYPES, "images": images, "log": log[-60:],
-        "screens": P.SCREEN_NAMES, "min_interval": MIN_INTERVAL, "prices": prices.load(), "groups": prices.groups(),
+        "screens": P.SCREEN_NAMES, "min_interval": MIN_INTERVAL, "prices": prices.load(), "groups": prices.groups(), "icons": __import__("eink.icons", fromlist=["x"]).listing(),
     })
 
 
@@ -343,15 +343,49 @@ async def api_upload_logo(r: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text="Không đọc được ảnh (dùng PNG hoặc JPG)")
     prices.LOGO_DIR.mkdir(parents=True, exist_ok=True)
     im.save(prices.LOGO_DIR / f"{slug}.png")
+    prices.set_logo(r.query["name"], "file")
     return web.json_response({"slug": slug})
 
 
-async def api_logo(r: web.Request) -> web.FileResponse:
-    p = prices.LOGO_DIR / f"{prices.logo_slug(r.match_info['slug'])}.png"
-    if not p.is_file():
-        raise web.HTTPNotFound()
-    return web.FileResponse(p, headers={"Cache-Control": "no-store"})
+async def api_set_logo(r: web.Request) -> web.Response:
+    """Chọn biểu tượng vẽ sẵn cho nhóm, hoặc tạo/xoá nhóm. Body: {name, mode?, remove?}.
 
+    mode: "auto" (tự chọn theo tên), "none" (không hiện), hoặc id biểu tượng trong /api/icons.
+    """
+    from . import icons
+    body = await r.json()
+    mode = body.get("mode")
+    if mode and mode not in ("auto", "none") and mode not in icons.ICONS:
+        raise web.HTTPBadRequest(text="Biểu tượng không hợp lệ")
+    try:
+        slug = prices.set_logo(str(body.get("name", "")), mode, bool(body.get("remove")))
+    except ValueError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    return web.json_response({"slug": slug})
+
+
+def _png(im) -> web.Response:
+    import io
+    from PIL import Image
+    bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+    bg.alpha_composite(im.convert("RGBA"))
+    buf = io.BytesIO()
+    bg.save(buf, "PNG")
+    return web.Response(body=buf.getvalue(), content_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+async def api_logo(r: web.Request) -> web.Response:
+    im = prices.logo_by_slug(prices.logo_slug(r.match_info["slug"]))
+    if im is None:
+        raise web.HTTPNotFound()
+    return _png(im)
+
+
+async def api_icon(r: web.Request) -> web.Response:
+    from . import icons
+    if r.match_info["id"] not in icons.ICONS:
+        raise web.HTTPNotFound()
+    return _png(icons.render(r.match_info["id"]))
 
 async def index(_r: web.Request) -> web.FileResponse:
     return web.FileResponse(ROOT / "web" / "manager.html", headers={"Cache-Control": "no-store"})
@@ -391,6 +425,8 @@ def main() -> None:
         web.post("/api/prices/import", api_import_prices),
         web.post("/api/logos", api_upload_logo),
         web.get("/api/logos/{slug}.png", api_logo),
+        web.put("/api/logos", api_set_logo),
+        web.get("/api/icons/{id}.png", api_icon),
     ])
     note(f"Mở http://{HOST}:{PORT} để quản lý")
     web.run_app(app, host=HOST, port=PORT, print=None)

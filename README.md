@@ -38,7 +38,7 @@ File CSV hoặc `.xlsx`, dòng đầu là tên cột (xem `samples/bang-gia-mau.
 | Tên | có | Tên sản phẩm |
 | Mã | | Mã sản phẩm |
 | Nhãn hàng | | |
-| Nhóm | | Nhóm sản phẩm, dùng để chọn logo |
+| Nhóm | | Nhóm sản phẩm, dùng để chọn biểu tượng |
 | Bảo hành | | Ví dụ `24 tháng` |
 | Giá | | Giá chưa VAT |
 | VAT | | Phần trăm, ví dụ `10` |
@@ -46,11 +46,11 @@ File CSV hoặc `.xlsx`, dòng đầu là tên cột (xem `samples/bang-gia-mau.
 
 Giá hiển thị trên thẻ là giá đã gồm VAT: `Giá × (1 + VAT/100)`.
 
-Logo tải lên theo tên nhóm hoặc nhãn hàng trong hộp thoại **Bảng giá**. Thẻ giá ưu tiên logo của nhóm, không có thì dùng logo nhãn hàng.
+Biểu tượng nhóm hàng và logo nhãn hàng quản lý ở nhãn **Nhóm hàng và biểu tượng**: chọn một trong 17 biểu tượng vẽ sẵn (mainboard, CPU, GPU, RAM, SSD, nguồn, laptop, desktop tower, SFF, màn hình, bàn phím, chuột, tai nghe, máy in, thiết bị mạng, UPS, máy chủ) hoặc tải logo riêng. Nhóm chưa đặt gì sẽ tự nhận biểu tượng theo tên. Thẻ giá ưu tiên biểu tượng của nhóm, không có thì dùng logo nhãn hàng.
 
 ## Dùng với Claude (MCP)
 
-Bật ứng dụng trước, rồi khai báo máy chủ MCP như `mcp.example.json` (sửa đường dẫn cho đúng máy). Các công cụ chính: `list_devices`, `scan_devices`, `add_device`, `update_device`, `set_slot_content`, `send_slot`, `show_screen`, `sync_time`, `set_screen_durations`, `import_price_list`, `set_group_logo`, `get_price_list`.
+Bật ứng dụng trước, rồi khai báo máy chủ MCP như `mcp.example.json` (sửa đường dẫn cho đúng máy). Các công cụ chính: `list_devices`, `scan_devices`, `add_device`, `update_device`, `set_slot_content`, `send_slot`, `show_screen`, `sync_time`, `set_screen_durations`, `import_price_list`, `set_group_logo`, `set_group_icon`, `get_price_list`.
 
 ## Cấu trúc
 
@@ -61,6 +61,7 @@ Bật ứng dụng trước, rồi khai báo máy chủ MCP như `mcp.example.js
 | `eink/render.py` | Chuyển ảnh sang 3 màu |
 | `eink/sources.py` | Các nguồn nội dung |
 | `eink/prices.py` | Nhập và lưu bảng giá, logo |
+| `eink/icons.py` | Bộ biểu tượng nhóm hàng vẽ sẵn |
 | `eink/claude_usage.py` | Đọc mức dùng Claude Code |
 | `eink/server.py` | Máy chủ web, lịch cập nhật |
 | `eink/mcp_server.py` | Máy chủ MCP |

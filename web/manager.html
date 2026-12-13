@@ -52,7 +52,7 @@
 <body>
 <header>
   <h1 style="flex:none">Eink Fleet</h1>
-  <nav id="tabs"><button data-tab="tabDevices" class="on">Thiết bị và kết nối</button><button data-tab="tabContent">Nội dung màn hình</button></nav>
+  <nav id="tabs"><button data-tab="tabDevices" class="on">Thiết bị và kết nối</button><button data-tab="tabContent">Nội dung màn hình</button><button data-tab="tabGroups">Nhóm hàng và biểu tượng</button></nav>
   <span class="spacer"></span>
   <button id="btnPrices">Bảng giá</button>
 </header>
@@ -75,6 +75,16 @@
   <section id="tabContent" hidden>
   <div class="card"><div class="head"><b>Thiết bị</b> <select id="devSelect" style="min-width:260px"></select><span class="meta">Chọn thiết bị để gán nội dung cho từng ô.</span></div></div>
   <div id="devices"></div>
+  </section>
+  <section id="tabGroups" hidden>
+  <div class="card">
+    <div class="head"><b style="font-size:16px">Nhóm hàng và nhãn hàng</b><span class="meta" id="grpCount"></span></div>
+    <p class="meta">Biểu tượng hoặc logo hiện ở góc phải thẻ giá. Thẻ giá ưu tiên biểu tượng của nhóm hàng, không có thì dùng logo nhãn hàng. Nhóm chưa đặt gì sẽ tự nhận biểu tượng theo tên (ví dụ "Laptop", "Card màn hình", "Chuột"). Logo tải lên nên là ảnh đen trắng nền trắng.</p>
+    <div class="row"><input id="grpName" placeholder="Tên nhóm hoặc nhãn hàng mới" style="width:260px"><select id="grpIcon"></select><button id="btnGrpAdd" class="primary">Thêm nhóm</button></div>
+    <div style="overflow:auto;margin-top:10px"><table id="grpTable" style="width:100%"></table></div>
+  </div>
+  <div class="card"><b>Biểu tượng vẽ sẵn</b>
+    <div id="iconGallery" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"></div></div>
   </section>
   <div class="card"><b>Nhật ký</b><div id="log" style="margin-top:8px"></div></div>
 </main>
@@ -105,9 +115,7 @@
   <div class="row"><label><input type="checkbox" id="priceMerge"> Giữ các dòng cũ không có trong file</label></div>
   <div class="row"><button id="btnImport" class="primary">Nhập file</button><span class="meta" id="priceCount"></span></div>
   <div id="priceResult" class="meta" style="margin-top:8px"></div>
-  <div style="margin-top:14px"><b>Logo nhóm sản phẩm và nhãn hàng</b>
-    <p class="meta">Logo hiện ở góc phải thẻ giá. Ưu tiên logo của nhóm, không có thì dùng logo nhãn hàng. Nên dùng ảnh đen trắng nền trắng.</p>
-    <div id="groupList"></div></div>
+  <p class="meta" style="margin-top:14px">Biểu tượng nhóm hàng và logo nhãn hàng: xem nhãn <a href="#" id="lnkGroups">Nhóm hàng và biểu tượng</a>.</p>
   <div style="text-align:right;margin-top:10px"><button onclick="dlgPrices.close()">Đóng</button></div>
 </dialog>
 <div id="toast"></div>
@@ -133,7 +141,7 @@ async function refresh(force) {
   const key = JSON.stringify([state.devices.map(d => ({ ...d, job: null })), state.images, state.groups, Object.keys(state.prices).length]);
   if (force || (!editing && key !== lastKey)) { lastKey = key; render(); }
   else updateJobs();
-  renderTable();
+  renderTable(); renderGroups();
   $('#log').textContent = state.log.map(l => `[${l.t}] ${l.device ? l.device + ': ' : ''}${l.msg}`).join('\n');
 }
 
@@ -375,14 +383,51 @@ $('#btnExport').onclick = () => {
 };
 
 const dlgPrices = $('#dlgPrices');
+function iconOptions(sel) {
+  return [['auto', 'Tự chọn theo tên'], ['none', 'Không hiện'], ...state.icons.map(i => [i.id, i.name])]
+    .map(([v, n]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+let grpKey = '';
 function renderGroups() {
   $('#priceCount').textContent = `Đang có ${Object.keys(state.prices).length} sản phẩm`;
-  $('#groupList').innerHTML = state.groups.length ? state.groups.map(g => `<div class="found">
-      ${g.has_logo ? `<img src="/api/logos/${g.slug}.png?t=${Date.now()}" style="height:36px;max-width:80px;object-fit:contain;border:1px solid var(--line)">` : '<span class="meta" style="width:80px">chưa có</span>'}
-      <div style="flex:1">${esc(g.name)}</div>
-      <label style="cursor:pointer;text-decoration:underline">Tải logo<input type="file" accept="image/*" data-logo="${esc(g.name)}" hidden></label></div>`).join('')
-    : '<div class="meta">Chưa có nhóm hay nhãn hàng nào. Hãy nhập bảng giá trước.</div>';
+  const key = JSON.stringify(state.groups);
+  if (key === grpKey) return;          // không vẽ lại khi dữ liệu chưa đổi (giữ lựa chọn đang mở)
+  grpKey = key;
+  $('#grpCount').textContent = `${state.groups.length} mục`;
+  if (!$('#grpIcon').options.length) $('#grpIcon').innerHTML = iconOptions('auto');
+  if (!$('#iconGallery').children.length) $('#iconGallery').innerHTML = state.icons.map(i => `<div style="width:92px;text-align:center" class="meta">
+      <img src="/api/icons/${i.id}.png" style="width:64px;height:64px;border:1px solid var(--line);border-radius:6px;padding:4px;background:#fff"><div>${esc(i.name)}</div></div>`).join('');
+  const kind = g => g.kind === 'file' ? 'logo tải lên' : g.kind === 'icon' ? (g.mode === 'auto' ? 'tự chọn: ' : '') + (state.icons.find(i => i.id === g.icon) || {}).name : 'chưa có';
+  $('#grpTable').innerHTML = state.groups.length ? '<tr><th>Biểu tượng</th><th>Tên</th><th>Loại</th><th>Sản phẩm</th><th>Đang dùng</th><th>Chọn biểu tượng</th><th></th></tr>' +
+    state.groups.map(g => `<tr data-name="${esc(g.name)}">
+      <td>${g.has_logo ? `<img src="/api/logos/${g.slug}.png?t=${Date.now()}" style="height:44px;max-width:90px;object-fit:contain;border:1px solid var(--line);border-radius:6px;padding:3px;background:#fff">` : '<span class="meta">—</span>'}</td>
+      <td><b>${esc(g.name)}</b></td><td class="meta">${g.is_group ? 'Nhóm hàng' : 'Nhãn hàng'}</td><td class="meta">${g.count}</td><td class="meta">${esc(kind(g))}</td>
+      <td><select data-mode>${g.kind === 'file' ? '<option selected disabled>(logo tải lên)</option>' : ''}${iconOptions(g.kind === 'file' ? '' : g.mode)}</select></td>
+      <td style="white-space:nowrap"><label class="btnlike" style="cursor:pointer;text-decoration:underline">Tải logo<input type="file" accept="image/*" data-logo hidden></label>
+        ${g.custom ? ' <button data-del class="danger">Xoá</button>' : ''}</td></tr>`).join('')
+    : '<tr><td class="meta">Chưa có nhóm nào. Nhập bảng giá (cột "Nhóm", "Nhãn hàng") hoặc thêm nhóm ở trên.</td></tr>';
 }
+async function setGroup(body, msg) {
+  try { await api('PUT', '/api/logos', body); await refresh(true); toast(msg); } catch {}
+}
+$('#btnGrpAdd').onclick = async () => {
+  const name = $('#grpName').value.trim(); if (!name) { toast('Chưa nhập tên nhóm'); return; }
+  await setGroup({ name, mode: $('#grpIcon').value }, 'Đã thêm ' + name); $('#grpName').value = '';
+};
+$('#grpTable').onchange = async e => {
+  const name = e.target.closest('tr[data-name]')?.dataset.name; if (!name) return;
+  if (e.target.matches('[data-mode]')) return setGroup({ name, mode: e.target.value }, 'Đã đổi biểu tượng cho ' + name);
+  if (e.target.matches('[data-logo]') && e.target.files[0]) {
+    const fd = new FormData(); fd.append('file', e.target.files[0]);
+    try { await api('POST', '/api/logos?name=' + encodeURIComponent(name), fd); await refresh(true); toast('Đã lưu logo cho ' + name); } catch {}
+  }
+};
+$('#grpTable').onclick = async e => {
+  if (!e.target.matches('[data-del]')) return;
+  const name = e.target.closest('tr[data-name]').dataset.name;
+  if (confirm(`Xoá nhóm "${name}"?`)) await setGroup({ name, remove: true }, 'Đã xoá ' + name);
+};
+$('#lnkGroups').onclick = e => { e.preventDefault(); dlgPrices.close(); showTab('tabGroups'); };
 $('#btnTemplate').onclick = () => {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const rows = [['Mã máy', 'Tên', 'Mã', 'Nhãn hàng', 'Nhóm', 'Bảo hành', 'Giá', 'VAT']];
@@ -407,15 +452,9 @@ $('#btnImport').onclick = async () => {
     if (r.devices_without_price.length) lines.push('Thiết bị chưa có giá: ' + r.devices_without_price.join(', '));
     lines.push(...r.warnings);
     $('#priceResult').innerHTML = lines.map(esc).join('<br>');
-    await refresh(true); renderGroups();
+    await refresh(true);
   } catch {}
 };
-$('#groupList').onchange = async e => {
-  const name = e.target.dataset.logo; if (!name || !e.target.files[0]) return;
-  const fd = new FormData(); fd.append('file', e.target.files[0]);
-  try { await api('POST', '/api/logos?name=' + encodeURIComponent(name), fd); await refresh(true); renderGroups(); toast('Đã lưu logo cho ' + name); } catch {}
-};
-
 refresh(true); setInterval(refresh, 2000);
 </script>
 </body>

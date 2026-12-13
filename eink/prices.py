@@ -37,25 +37,113 @@ def logo_slug(name: str) -> str:
     return _norm(name)[:60]
 
 
-def logo_path(item: dict) -> Path | None:
-    """Logo của nhóm sản phẩm; nếu nhóm chưa có logo thì dùng logo nhãn hàng."""
+LOGO_META = LOGO_DIR / "groups.json"
+
+
+def logo_meta() -> dict:
+    """{slug: {"name": tên hiển thị, "mode": "auto" | "none" | "file" | <id biểu tượng>}}"""
+    try:
+        return json.loads(LOGO_META.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def set_logo(name: str, mode: str | None = None, remove: bool = False) -> str:
+    slug = logo_slug(name)
+    if not slug:
+        raise ValueError("Thiếu tên nhóm")
+    meta = logo_meta()
+    f = LOGO_DIR / f"{slug}.png"
+    if remove:
+        meta.pop(slug, None)
+        f.unlink(missing_ok=True)
+    else:
+        entry = meta.setdefault(slug, {"name": name.strip()})
+        if mode:
+            entry["mode"] = mode
+            if mode != "file":
+                f.unlink(missing_ok=True)
+    LOGO_DIR.mkdir(parents=True, exist_ok=True)
+    LOGO_META.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    return slug
+
+
+def _resolve(slug: str, name: str, auto: bool, meta: dict) -> tuple[str, str | None]:
+    """-> (kind, icon_id): kind là "file" | "icon" | "none"."""
+    from . import icons
+    mode = meta.get(slug, {}).get("mode", "auto")
+    has_file = (LOGO_DIR / f"{slug}.png").is_file()
+    if mode == "none":
+        return "none", None
+    if mode in icons.ICONS:
+        return "icon", mode
+    if has_file:
+        return "file", None
+    guess = icons.match(name) if auto else None
+    return ("icon", guess) if guess else ("none", None)
+
+
+def logo_image(item: dict):
+    """Ảnh logo/biểu tượng cho thẻ giá: ưu tiên nhóm sản phẩm, sau đó nhãn hàng.
+
+    Nhóm chưa đặt gì thì tự chọn biểu tượng vẽ sẵn theo tên (ví dụ "Laptop", "Chuột").
+    """
+    from PIL import Image
+    from . import icons
+    meta = logo_meta()
     for key in ("group", "brand"):
-        slug = logo_slug(item.get(key, ""))
-        if slug and (LOGO_DIR / f"{slug}.png").is_file():
-            return LOGO_DIR / f"{slug}.png"
+        name = item.get(key, "")
+        slug = logo_slug(name)
+        if not slug:
+            continue
+        kind, icon_id = _resolve(slug, name, key == "group", meta)
+        if kind == "file":
+            return Image.open(LOGO_DIR / f"{slug}.png").convert("RGBA")
+        if kind == "icon":
+            return icons.render(icon_id)
+    return None
+
+
+def logo_signature(item: dict) -> str:
+    meta = logo_meta()
+    out = []
+    for key in ("group", "brand"):
+        name = item.get(key, "")
+        slug = logo_slug(name)
+        if slug:
+            f = LOGO_DIR / f"{slug}.png"
+            out.append(f"{_resolve(slug, name, key == 'group', meta)}{f.stat().st_mtime if f.is_file() else 0}")
+    return "|".join(out)
+
+
+def logo_by_slug(slug: str):
+    """Ảnh đang dùng cho một nhóm/nhãn hàng (để xem trước trên giao diện)."""
+    for g in groups():
+        if g["slug"] == slug:
+            return logo_image({"group" if g["is_group"] else "brand": g["name"]})
     return None
 
 
 def groups() -> list[dict]:
-    """Các nhóm và nhãn hàng có trong bảng giá, kèm trạng thái đã có logo hay chưa."""
-    names: dict[str, str] = {}
+    """Nhóm và nhãn hàng trong bảng giá, cộng các nhóm tạo tay, kèm biểu tượng đang dùng."""
+    meta = logo_meta()
+    names: dict[str, list] = {}       # slug -> [tên, là nhóm?, số sản phẩm]
     for it in load().values():
         for key in ("group", "brand"):
             n = it.get(key, "")
-            if logo_slug(n):
-                names.setdefault(logo_slug(n), n)
-    return [{"slug": s, "name": n, "has_logo": (LOGO_DIR / f"{s}.png").is_file()} for s, n in sorted(names.items(), key=lambda x: x[1].lower())]
-
+            s = logo_slug(n)
+            if s:
+                e = names.setdefault(s, [n, False, 0])
+                e[1] = e[1] or key == "group"
+                e[2] += 1
+    for s, m in meta.items():
+        names.setdefault(s, [m.get("name", s), True, 0])
+    out = []
+    for s, (n, is_group, count) in sorted(names.items(), key=lambda x: (not x[1][1], x[1][0].lower())):
+        kind, icon_id = _resolve(s, n, is_group, meta)
+        out.append({"slug": s, "name": n, "is_group": is_group, "count": count, "custom": s in meta and count == 0,
+                    "mode": meta.get(s, {}).get("mode", "auto"), "kind": kind, "icon": icon_id, "has_logo": kind != "none"})
+    return out
 
 def norm_code(s) -> str:
     return re.sub(r"\s+", "", str(s or "")).upper()

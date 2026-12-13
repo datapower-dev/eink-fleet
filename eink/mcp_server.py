@@ -169,6 +169,17 @@ def set_group_logo(group_or_brand: str, image_path: str) -> str:
 
 
 @mcp.tool()
+def set_group_icon(group_or_brand: str, icon: str = "auto") -> str:
+    """Chọn biểu tượng vẽ sẵn cho một nhóm hàng (tạo nhóm nếu chưa có).
+
+    icon: "auto" (tự chọn theo tên nhóm), "none" (không hiện), hoặc một trong: mainboard, cpu, gpu, ram, ssd,
+    psu, laptop, desktop, sff, monitor, keyboard, mouse, headphone, printer, router, ups, server.
+    """
+    _call("PUT", "/api/logos", {"name": group_or_brand, "mode": icon})
+    return f"Đã đặt biểu tượng {icon} cho {group_or_brand}."
+
+
+@mcp.tool()
 def get_price_list() -> dict:
     """Xem bảng giá hiện tại theo mã máy."""
     return _call("GET", "/api/state")["prices"]
