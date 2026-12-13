@@ -66,6 +66,7 @@ Bật ứng dụng trước, rồi khai báo máy chủ MCP như `mcp.example.js
 | `eink/mcp_server.py` | Máy chủ MCP |
 | `web/` | Giao diện |
 | `PROTOCOL.md` | Mô tả giao thức BLE |
+| `DEVICE.md` | Thông tin chi tiết thiết bị: phần cứng, quảng bá, bảng GATT |
 | `data/` | Dữ liệu riêng của máy (thiết bị, ảnh, bảng giá); không đưa vào git |
 
 ## Lưu ý
