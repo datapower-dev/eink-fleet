@@ -296,6 +296,8 @@ def normalize(b: dict) -> dict:
         price_vat = round(price * (1 + (vat or 0) / 100))
     item.update(price=price, vat=vat, price_vat=price_vat)
     item["extra"] = {str(k)[:40]: str(v).strip()[:300] for k, v in (b.get("extra") or {}).items() if str(v).strip()}
+    if str(b.get("template") or "").strip():
+        item["template"] = str(b["template"]).strip()[:40]          # mẫu thẻ giá riêng cho sản phẩm này
     w = b.get("web") or {}
     if w.get("url"):
         item["web"] = {"url": str(w["url"]).strip()[:500], "on": bool(w.get("on")), "hint": str(w.get("hint") or "").strip()[:60],

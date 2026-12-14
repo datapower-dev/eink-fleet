@@ -43,7 +43,12 @@ def _fit_text(d, text: str, style: str, sizes, max_w: int, max_lines: int):
 def render_price_tag(cfg: dict, w: int, h: int, colors: int, dev: dict) -> Image.Image:
     code = prices.norm_code(dev.get("code"))
     item = prices.get(code) if code else None
-    return design.draw(item, design.get(cfg.get("template")), w, h, colors, code)
+    return design.draw(item, design.get(template_for(cfg, item)), w, h, colors, code)
+
+
+def template_for(cfg: dict, item: dict | None) -> str | None:
+    """Mẫu chọn riêng cho sản phẩm trong bảng giá được ưu tiên hơn mẫu của ô."""
+    return (item or {}).get("template") or cfg.get("template")
 
 def _num(n: int) -> str:
     if n >= 1_000_000:
@@ -133,7 +138,7 @@ def signature(cfg: dict, dev: dict | None = None) -> str:
     if kind == "price_tag":
         code = prices.norm_code((dev or {}).get("code"))
         item = prices.get(code) if code else None
-        return f"price|{code}|{item}|{prices.logo_signature(item) if item else 0}|{design.get(cfg.get('template'))}"
+        return f"price|{code}|{item}|{prices.logo_signature(item) if item else 0}|{design.get(template_for(cfg, item))}"
     if kind == "image":
         p = IMAGE_DIR / Path(cfg.get("file", "")).name
         mt = p.stat().st_mtime if p.is_file() else 0

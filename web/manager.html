@@ -115,12 +115,13 @@
   </div>
   <div class="card">
     <b>Lấy giá từ web</b>
-    <p class="meta" style="margin:4px 0">Điền "Link sản phẩm" và bật "Tự lấy giá" cho từng dòng. Ứng dụng đọc giá từ dữ liệu sản phẩm của trang (JSON-LD, thẻ meta); trang không có thì điền "Chữ gợi ý" là đoạn chữ đứng ngay trước giá, ví dụ "Giá bán".</p>
+    <p class="meta" style="margin:4px 0">Điền "Link sản phẩm" cho từng dòng: ứng dụng tự lấy tên, mã, nhãn hàng, nhóm, bảo hành và giá ngay khi lưu; bật "Tự lấy giá" để kiểm tra giá theo lịch. Ứng dụng đọc giá từ dữ liệu sản phẩm của trang (JSON-LD, thẻ meta); trang không có thì điền "Chữ gợi ý" là đoạn chữ đứng ngay trước giá, ví dụ "Giá bán".</p>
     <div class="row">
       <label>Kiểm tra mỗi <input type="number" id="wInterval" min="0" max="10080" style="width:80px"> phút</label><span class="meta">(0 = tắt, tối thiểu 15)</span>
       <label><input type="checkbox" id="wVat"> Giá trên web đã gồm VAT</label>
       <label><input type="checkbox" id="wPush"> Tự gửi lên màn khi giá đổi</label>
-      <label><input type="checkbox" id="wName"> Lấy tên từ web nếu tên đang trống</label>
+      <label><input type="checkbox" id="wName"> Tự điền tên, mã, nhãn hàng, nhóm, bảo hành còn trống</label>
+      <label title="Áp dụng cho nút Lấy từ web ở từng dòng"><input type="checkbox" id="wOver"> Ghi đè thông tin đã có khi bấm "Lấy từ web"</label>
       <button id="btnWSave">Lưu cài đặt</button>
       <button id="btnWCheck" class="primary">Kiểm tra ngay</button>
     </div>
@@ -296,6 +297,9 @@ function slotHtml(d, n) {
       <span class="meta">${d.status ? (d.status.durations[4 + +n] ? 'đang hiện trong vòng xoay' : '0 = không hiện trong vòng xoay') : 'bấm "Đọc trạng thái" để tải'}</span>
     </div>
     <div class="row">
+      ${d.lock === n ? `<button class="b-unlock danger">Bỏ khoá hiển thị</button><span class="meta">Màn hình đang khoá ở ô này</span>` : `<button class="b-lock" title="Chỉ hiện ô này, không xoay sang ô khác">Khoá hiển thị ô này</button>`}
+    </div>
+    <div class="row">
       <button class="b-save">Lưu</button>
       <button class="b-send primary" data-ble>Gửi ngay</button>
       <button class="b-show" data-ble>Hiện ô này</button>
@@ -316,7 +320,7 @@ function deviceHtml(d) {
     <div class="head">
       <input class="label" value="${esc(d.label)}" title="Tên gợi nhớ">
       <label class="meta">Mã máy <input class="code" value="${esc(d.code)}" style="width:110px"></label>
-      <span class="meta">${esc(d.name)} · ${d.address} · ${m.width}×${m.height} · firmware ${m.firmware} · ${seen}</span>
+      <span class="meta">${esc(d.name)} · ${d.address} · ${m.width}×${m.height} · firmware ${m.firmware} · ${seen}</span>${d.lock ? `<b style="color:var(--acc);font-size:13px">Đang khoá hiển thị Slot ${d.lock}</b>` : ''}
       <span class="spacer"></span>
       <button class="b-time" data-ble>Đặt giờ</button>
       <button class="b-status" data-ble>Đọc trạng thái</button>
@@ -344,7 +348,7 @@ function connState(d) {
   if (j && j.running) return `${esc(j.title)}: ${esc(j.step)} ${Math.round(j.progress * 100)}%`;
   if (j && j.error) return `<span style="color:var(--acc)" title="${esc(j.error)}">Lỗi: ${esc(j.error.slice(0, 60))}</span>`;
   if (j) return `<span style="color:var(--ok)">${esc(j.title)}: xong</span>`;
-  return d.last_seen ? 'Sẵn sàng' : 'Chưa kết nối lần nào';
+  return (d.lock ? `Khoá ở Slot ${d.lock} · ` : '') + (d.last_seen ? 'Sẵn sàng' : 'Chưa kết nối lần nào');
 }
 function showTab(id) {
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
@@ -418,13 +422,15 @@ document.addEventListener('change', async e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const card = b.closest('.card[data-dev]'); if (!card) return;
-  const id = card.dataset.dev, slot = b.closest('.slot'), n = slot && slot.dataset.slot;
+  const id = card.dataset.dev, slot = b.closest('.slot'), n = slot && slot.dataset.slot, d0 = state.devices.find(x => x.id === id);
   try {
     if (b.matches('.b-time')) await api('POST', `/api/devices/${id}/action`, { kind: 'time' });
     else if (b.matches('.b-status')) await api('POST', `/api/devices/${id}/action`, { kind: 'status' });
     else if (b.matches('.b-del')) { if (confirm('Xoá thiết bị này khỏi danh mục? (Không ảnh hưởng tới thiết bị.)')) await api('DELETE', `/api/devices/${id}`); }
     else if (b.matches('.b-save')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); const q = await saveSlotDur(id, slot, n); toast('Đã lưu Slot ' + n + (q ? '; đang gửi thời lượng xoay vòng lên thiết bị' : '')); }
     else if (b.matches('.b-send')) { notify(id, `Gửi Slot ${n}`); await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); await api('POST', `/api/devices/${id}/slots/${n}/send`); await saveSlotDur(id, slot, n); }
+    else if (b.matches('.b-lock')) { if (!d0.status) { toast('Bấm "Đọc trạng thái" trước để lưu lại thời lượng hiện tại'); return; } if (!confirm(`Khoá màn hình ở Slot ${n}? Các màn khác sẽ tắt khỏi vòng xoay; bấm "Bỏ khoá" để trả lại như cũ.`)) return; await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); notify(id, `Khoá hiển thị Slot ${n}`); await api('POST', `/api/devices/${id}/action`, { kind: 'lock', slot: n }); }
+    else if (b.matches('.b-unlock')) { notify(id, 'Bỏ khoá hiển thị'); await api('POST', `/api/devices/${id}/action`, { kind: 'unlock' }); }
     else if (b.matches('.b-show')) { notify(id, `Hiện Slot ${n}`); await api('POST', `/api/devices/${id}/action`, { kind: 'show', index: 4 + +n }); }
     else if (b.matches('.b-dur')) {
       const d = state.devices.find(x => x.id === id), minutes = [...d.status.durations];
@@ -588,6 +594,7 @@ const PCOLS = () => [
   { k: 'web_on', t: 'Tự lấy giá', check: true },
   { k: 'hint', t: 'Chữ gợi ý', w: 90 },
   { k: 'web', t: 'Giá web', ro: true },
+  { k: 'template', t: 'Mẫu thẻ giá', tpl: true },
   ...(state.price_columns || []).map(n => ({ k: 'x:' + n, t: n, w: 130, extra: true })),
 ];
 let pHidden = JSON.parse(localStorage.getItem('priceHidden') || '["hint"]');
@@ -604,6 +611,7 @@ function cellVal(code, it, k, devs) {
     case 'web_on': return !!w.on;
     case 'hint': return w.hint || '';
     case 'web': return w.error ? 'lỗi' : w.price ? fmtNum(w.price) : '';
+    case 'template': return it.template || '';
     default: return k.startsWith('x:') ? (it.extra || {})[k.slice(2)] || '' : it[k] ?? '';
   }
 }
@@ -632,8 +640,9 @@ function renderPrices(force) {
       if (c.k === 'device') return `<td class="ro">${devs[code] ? esc(v) : '<span title="Chưa có thiết bị mang mã này">—</span>'}</td>`;
       if (c.k === 'web') return `<td class="ro" title="${esc(w.error || w.how || '')}">${w.error ? '<span style="color:var(--acc)">lỗi</span>' : esc(v)}${w.checked ? `<div style="font-size:11px">${new Date(w.checked * 1000).toLocaleString('vi-VN')}</div>` : ''}</td>`;
       if (c.check) return `<td style="text-align:center"><input type="checkbox" data-k="${c.k}" ${v ? 'checked' : ''}></td>`;
+      if (c.tpl) return `<td><select data-k="template" style="max-width:170px"><option value="">(theo mẫu của ô)</option>${Object.entries(state.templates).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></td>`;
       return `<td class="${c.num ? 'num' : ''}"><input data-k="${esc(c.k)}" value="${esc(c.num ? fmtNum(v) : v)}" style="width:${c.w}px" ${c.k === 'code' ? 'required' : ''}></td>`;
-    }).join('') + `<td style="white-space:nowrap">${w.url ? '<button data-pact="fetch">Lấy giá</button> ' : ''}<button data-pact="preview">Xem thẻ</button> <button data-pact="del" class="danger">Xoá</button></td></tr>`;
+    }).join('') + `<td style="white-space:nowrap">${w.url ? '<button data-pact="fetch" title="Lấy giá và điền tên, mã, nhãn hàng, nhóm, bảo hành còn trống từ link">Lấy từ web</button> ' : ''}<button data-pact="preview">Xem thẻ</button> <button data-pact="del" class="danger">Xoá</button></td></tr>`;
   };
   $('#pTable').innerHTML = head + (rows.length ? rows.map(([c, it]) => rowHtml(c, it)).join('')
     : `<tr><td colspan="${cols.length + 1}" class="meta" style="padding:12px">Chưa có sản phẩm. Nhập file bên dưới hoặc bấm "Thêm sản phẩm".</td></tr>`);
@@ -642,6 +651,7 @@ function renderPrices(force) {
 function rowData(tr) {
   const old = state.prices[tr.dataset.code] || {}, b = { extra: { ...(old.extra || {}) }, web: { ...(old.web || {}) } };
   for (const k of ['name', 'sku', 'brand', 'group', 'warranty']) b[k] = old[k] ?? '';
+  b.template = old.template || '';
   b.price = old.price; b.vat = old.vat; b.price_vat = old.price_vat;
   tr.querySelectorAll('[data-k]').forEach(i => {
     const k = i.dataset.k, v = i.type === 'checkbox' ? i.checked : i.value.trim();
@@ -649,6 +659,7 @@ function rowData(tr) {
     else if (k === 'url') b.web.url = v;
     else if (k === 'web_on') b.web.on = v;
     else if (k === 'hint') b.web.hint = v;
+    else if (k === 'template') b.template = v;
     else if (k.startsWith('x:')) b.extra[k.slice(2)] = v;
     else if (['price', 'price_vat'].includes(k)) b[k] = v.replace(/[^\d]/g, '') || null;
     else if (k === 'vat') b[k] = v === '' ? null : v.replace(',', '.');
@@ -662,7 +673,8 @@ async function saveRow(tr, changedKey) {
   if (!b.code) { toast('Cần nhập mã máy'); return; }
   if (changedKey === 'price_vat') b.prefer = 'price_vat';
   try {
-    await api('PUT', '/api/prices/' + encodeURIComponent(tr.dataset.code || '_'), b);
+    const res = await api('PUT', '/api/prices/' + encodeURIComponent(tr.dataset.code || '_'), b);
+    if (res.fetching) { toast('Đang lấy tên, mã, nhãn hàng, nhóm, bảo hành và giá từ link…'); setTimeout(() => refresh().then(() => renderPrices(true)), 4000); setTimeout(() => refresh().then(() => renderPrices(true)), 10000); }
     tr.classList.remove('dirty', 'new'); pNew = false;
     await refresh(); renderPrices(true);
   } catch {}
@@ -677,7 +689,7 @@ $('#pTable').addEventListener('click', async e => {
   if (b.dataset.pact === 'del') { if (code && confirm(`Xoá sản phẩm của mã máy ${code}?`)) { try { await api('DELETE', '/api/prices/' + encodeURIComponent(code)); } catch {} } refresh(true).then(() => renderPrices(true)); }
   if (b.dataset.pact === 'fetch') {
     b.disabled = true; b.textContent = 'Đang lấy…';
-    try { const r = await api('POST', '/api/price-web/check', { code }); toast(r.errors.length ? r.errors[0] : r.changed.length ? 'Giá đổi: ' + r.changed[0] : 'Giá web không đổi'); } catch {}
+    try { const r = await api('POST', '/api/price-web/check', { code, info: true, overwrite: $('#wOver').checked }); toast(r.errors.length ? r.errors[0] : r.changed.length ? r.changed.join('; ') : 'Không có gì thay đổi'); } catch {}
     await refresh(); renderPrices(true);
   }
   if (b.dataset.pact === 'preview') { showTab('tabDesign'); $('#tCode').value = code; previewDesign(); }

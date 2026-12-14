@@ -116,15 +116,36 @@ async def send_slot(dev: dict, slot: str, show: bool | None = None) -> None:
     blob = P.full_screen_design(dev["model"]["width"], dev["model"]["height"], black, red)
     sig = await asyncio.to_thread(sources.signature, cfg, dev)
     do_show = cfg.get("show_after", False) if show is None else show
+    if dev.get("lock") and dev["lock"] != slot and show is None:
+        do_show = False                                 # đang khoá ở ô khác: cập nhật nhưng không chuyển màn
+
+    idx = P.slot_screen_index(int(slot))
 
     async def work(s: ble.Session) -> None:
         await s.upload(int(slot), blob, lambda st, fr: jobs[dev["id"]].update(step=st, progress=fr))
+        dev.setdefault("sent", {})[slot] = {"time": time.time(), "sig": sig}
         if do_show:
             await asyncio.sleep(1.5)
-            await s.show(P.slot_screen_index(int(slot)))
-        dev.setdefault("sent", {})[slot] = {"time": time.time(), "sig": sig}
+            if not await s.show(idx):
+                raise _ShowLater()
 
-    await run_job(dev, f"Gửi Slot {slot} ({sources.SOURCE_TYPES.get(cfg['type'], cfg['type'])})", work)
+    async def show_again(s: ble.Session) -> None:
+        if not await s.show(idx):
+            raise RuntimeError("Thiết bị không nhận lệnh hiện ô")
+
+    async def wrapped(s: ble.Session) -> None:
+        try:
+            await work(s)
+        except _ShowLater:
+            # Thiết bị thường rớt kết nối khi đang vẽ lại; chờ vẽ xong rồi kết nối lại để chuyển màn
+            jobs[dev["id"]].update(step="Chờ thiết bị vẽ xong để hiện ô", progress=1.0)
+            asyncio.get_running_loop().call_later(18, lambda: asyncio.ensure_future(run_job(dev, f"Hiện Slot {slot}", show_again)))
+
+    await run_job(dev, f"Gửi Slot {slot} ({sources.SOURCE_TYPES.get(cfg['type'], cfg['type'])})", wrapped)
+
+
+class _ShowLater(Exception):
+    pass
 
 
 async def scheduler() -> None:
@@ -270,7 +291,43 @@ async def api_action(r: web.Request) -> web.Response:
             raise web.HTTPBadRequest(text="Chỉ số màn hình 0..9")
         async def work(s): await s.show(idx)
         title = f"Hiện {P.SCREEN_NAMES[idx]}"
+    elif kind == "lock":
+        n = str(b.get("slot") or "")
+        if n not in ("1", "2", "3", "4", "5"):
+            raise web.HTTPBadRequest(text="Chọn ô từ 1 đến 5")
+        if not dev.get("status"):
+            raise web.HTTPBadRequest(text="Chưa có trạng thái thiết bị; bấm \"Đọc trạng thái\" trước")
+        idx = P.slot_screen_index(int(n))
+        async def work(s):
+            # Lấy thời lượng mới nhất đọc được lúc kết nối để mở khoá trả lại đúng như cũ
+            cur = list((s.status or dev["status"])["durations"])
+            minutes = [0] * 10
+            minutes[idx] = max(cur[idx], 5) if cur[idx] else 60
+            fr = P.durations_frame(minutes)
+            await s.write(fr)
+            if not dev.get("lock"):
+                dev["lock_restore"] = cur
+            dev["lock"] = n                             # chỉ ghi nhận khoá khi thiết bị đã nhận lệnh
+            await asyncio.sleep(0.4)
+            await s.show(idx)
+            if s.status:
+                s.status["durations"] = list(fr[3:13])
+        title = f"Khoá hiển thị Slot {n}"
+    elif kind == "unlock":
+        restore = dev.get("lock_restore") or [0, 0, 0, 0, 0, 5, 5, 5, 5, 5]
+        fr = P.durations_frame(restore)
+
+        async def work(s):
+            await s.write(fr)
+            dev.pop("lock", None)
+            dev.pop("lock_restore", None)
+            if s.status:
+                s.status["durations"] = list(fr[3:13])
+        title = "Bỏ khoá hiển thị"
     elif kind == "durations":
+        if dev.get("lock"):
+            dev.pop("lock", None)                       # sửa tay thời lượng thì coi như bỏ khoá
+            dev.pop("lock_restore", None)
         fr = P.durations_frame(list(b.get("minutes") or []))
         async def work(s):
             await s.write(fr)
@@ -366,10 +423,23 @@ async def api_price_put(r: web.Request) -> web.Response:
     """Thêm hoặc sửa một dòng bảng giá. URL mang mã máy cũ ("_" khi thêm mới), body mang dữ liệu mới."""
     old = r.match_info["code"]
     try:
-        code = prices.upsert("" if old == "_" else old, await r.json())
+        body = await r.json()
+        before = prices.get(old) if old != "_" else None
+        code = prices.upsert("" if old == "_" else old, body)
     except ValueError as e:
         raise web.HTTPBadRequest(text=str(e))
-    return web.json_response({"code": code, "item": prices.get(code)})
+    item = prices.get(code)
+    url = (item.get("web") or {}).get("url")
+    if url and url != ((before or {}).get("web") or {}).get("url"):             # link mới: tự lấy thông tin và giá
+        asyncio.create_task(_safe(run_web_check([code], info=True)))
+    return web.json_response({"code": code, "item": item, "fetching": bool(url and url != ((before or {}).get("web") or {}).get("url"))})
+
+
+async def _safe(coro) -> None:
+    try:
+        await coro
+    except Exception as e:      # noqa: BLE001
+        note(f"Lấy thông tin web lỗi: {getattr(e, 'text', e)}")
 
 
 async def api_price_delete(r: web.Request) -> web.Response:
@@ -413,14 +483,14 @@ async def push_changed(codes: set[str] | None = None) -> dict:
 web_lock = asyncio.Lock()
 
 
-async def run_web_check(codes: list[str] | None = None) -> dict:
-    if web_lock.locked():
+async def run_web_check(codes: list[str] | None = None, info: bool = False, overwrite: bool = False) -> dict:
+    if web_lock.locked() and not codes:
         raise web.HTTPConflict(text="Đang kiểm tra giá web, chờ một chút")
     async with web_lock:
-        res = await webprice.check(codes)
+        res = await webprice.check(codes, info=info, overwrite=overwrite)
     note(f"Lấy giá web: {res['summary']}")
     for line in res["changed"]:
-        note("Giá đổi " + line)
+        note("Web: " + line)
     if res["changed"] and webprice.settings()["auto_push"]:
         pushed = await push_changed({line.split(":")[0] for line in res["changed"]})
         if pushed["queued"]:
@@ -449,7 +519,7 @@ async def api_web_check(r: web.Request) -> web.Response:
     """Body: {code?}. Có mã thì kiểm tra ngay một dòng và trả kết quả; không có thì kiểm tra tất cả ở nền."""
     b = await r.json() if r.can_read_body else {}
     if b.get("code"):
-        return web.json_response(await run_web_check([prices.norm_code(b["code"])]))
+        return web.json_response(await run_web_check([prices.norm_code(b["code"])], info=bool(b.get("info")), overwrite=bool(b.get("overwrite"))))
     if web_lock.locked():
         raise web.HTTPConflict(text="Đang kiểm tra giá web")
     asyncio.create_task(run_web_check())
@@ -474,6 +544,11 @@ async def api_template_delete(r: web.Request) -> web.Response:
             if cfg.get("template") == r.match_info["tid"]:
                 cfg.pop("template")
     save()
+    items = prices.load()
+    for it in items.values():
+        if it.get("template") == r.match_info["tid"]:
+            it.pop("template")
+    prices.save(items)
     return web.json_response({"ok": True})
 
 

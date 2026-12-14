@@ -51,8 +51,14 @@ Biểu tượng nhóm hàng và logo nhãn hàng quản lý ở nhãn **Nhóm h�
 ### Nhãn Bảng giá
 
 - Bảng sản phẩm sửa trực tiếp, sắp xếp theo cột, tìm kiếm, ẩn/hiện cột, thêm cột tự đặt (ví dụ "Khuyến mãi", "Giá cũ"), xuất CSV.
+- **Lấy thông tin từ link:** điền "Link sản phẩm" là ứng dụng tự lấy tên, mã, nhãn hàng, nhóm, bảo hành và giá.
+- **Mẫu thẻ giá riêng:** cột "Mẫu thẻ giá" chọn mẫu cho từng sản phẩm, ưu tiên hơn mẫu của ô.
 - **Lấy giá từ web:** mỗi dòng có "Link sản phẩm" và "Tự lấy giá". Ứng dụng đọc giá từ dữ liệu sản phẩm của trang (JSON-LD, thẻ meta); trang không có thì điền "Chữ gợi ý" là đoạn chữ ngay trước giá. Chu kỳ kiểm tra chỉnh được (tối thiểu 15 phút). Tuỳ chọn tự gửi thẻ giá lên màn khi giá đổi.
 - **Gửi thẻ giá đã đổi:** gửi lại các máy có thẻ giá khác lần gửi trước.
+
+### Khoá hiển thị
+
+Nút **Khoá hiển thị ô này** trong từng ô: thiết bị chỉ hiện ô đó (các màn khác tắt khỏi vòng xoay), lịch tự cập nhật vẫn chạy nhưng không chuyển sang ô khác. **Bỏ khoá** trả thời lượng về như trước khi khoá. **Gửi ngay** luôn chuyển sang ô vừa gửi; nếu thiết bị rớt kết nối lúc vẽ lại, ứng dụng kết nối lại để chuyển.
 
 ### Nhãn Thiết kế thẻ giá
 
