@@ -160,6 +160,7 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
     img, d = new_canvas(w, h)
     k = min(w / 400, h / 300)                                  # co giãn cho màn nhỏ
     S = lambda v: max(1, round(v * k))                        # noqa: E731
+    T = lambda v: max(round(v * k), 11)                       # noqa: E731  chữ nhỏ: tối thiểu 11 điểm để đọc được trên màn nhỏ
     accent = RED if colors >= 3 else BLACK
     pad = S(14)
     if not item:
@@ -172,7 +173,7 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
     # ---- Dải tiêu đề
     top = 0
     if tpl["header"] != "none":
-        top = S(40)
+        top = max(S(40), 18)
         band = {"black": BLACK, "red": accent}.get(tpl["header"])
         fg = WHITE if band else BLACK
         if band:
@@ -180,12 +181,12 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
         else:
             d.line([pad, top - 2, w - pad, top - 2], fill=BLACK, width=2)
         right = {"sku": item.get("sku", ""), "code": code}.get(tpl["header_right"], "")
-        f_r = font(S(16), "semibold")
+        f_r = font(T(16), "semibold")
         right_w = d.textlength(right, font=f_r) if right else 0
         left = {"brand": item.get("brand", "").upper(), "group": item.get("group", "").upper(),
                 "custom": tpl["header_text"]}.get(tpl["header_left"], "")
         if left:
-            f_l, ll, _ = _fit(d, left, "bold", S(24), S(12), int(w - 3 * pad - right_w), 1)
+            f_l, ll, _ = _fit(d, left, "bold", max(S(24), 13), T(12), int(w - 3 * pad - right_w), 1)
             d.text((pad, top // 2), ll[0] if ll else "", font=f_l, fill=fg, anchor="lm")
         if right:
             d.text((w - pad, top // 2), right, font=f_r, fill=fg, anchor="rm")
@@ -210,8 +211,11 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
 
     # ---- Khối dưới, vẽ từ đáy lên
     y = h - S(6)
+    code_w = 0
     if tpl["show_code"] and code:
-        d.text((w - pad - qr_right, y), code, font=font(S(11)), fill=BLACK, anchor="rb")
+        f_c = font(T(11))
+        d.text((w - pad - qr_right, y), code, font=f_c, fill=BLACK, anchor="rb")
+        code_w = d.textlength(code, font=f_c) + max(S(10), 10)
     foot = []
     vat = item.get("vat")
     if tpl["vat_note"] == "full":
@@ -223,9 +227,12 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
         foot.append("Giá đã gồm VAT")
     if tpl["footer_text"]:
         foot.append(tpl["footer_text"])
-    f_foot = font(S(15))
+    f_foot = font(T(15))
+    room = w - 2 * pad - qr_left - qr_right - code_w
     for line in reversed(foot):
-        y -= S(19)
+        if d.textlength(line, font=f_foot) > room and "  ·  " in line:
+            line = line.split("  ·  ")[0]                     # màn nhỏ: bỏ phần "Chưa VAT" nếu không đủ chỗ
+        y -= max(S(19), T(15) + 2)
         d.text((pad + qr_left, y), line, font=f_foot, fill=BLACK)
     y -= S(4)
 
@@ -248,8 +255,8 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
     warranty = tpl["warranty"] and item.get("warranty")
     old = field(item, tpl["old_price_field"])
     if warranty or old:
-        f_w = font(S(17), "semibold")
-        y -= S(24)
+        f_w = font(T(17), "semibold")
+        y -= max(S(24), T(17) + 3)
         if warranty:
             d.text((pad, y), tpl["warranty_label"] + item["warranty"], font=f_w, fill=BLACK)
         if old:
@@ -279,10 +286,17 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
 
     sub = field(item, tpl["sub_field"], code)
     badge = field(item, tpl["badge_field"], code)
-    f_sub = font(S(16))
-    f_badge = font(S(16), "bold")
-    reserve = (S(22) if sub else 0) + (S(30) if badge else 0)
-    f_n, lines, ns = _fit(d, item.get("name", ""), "bold", S(tpl["name_size"]), S(14), name_w, tpl["name_lines"], bottom - y0 - reserve)
+    f_sub = font(T(16))
+    f_badge = font(T(16), "bold")
+    reserve = (max(S(22), T(16) + 3) if sub else 0) + (max(S(30), T(16) + 8) if badge else 0)
+    f_n, lines, ns = _fit(d, item.get("name", ""), "bold", max(S(tpl["name_size"]), 13), T(14), name_w, tpl["name_lines"], bottom - y0 - reserve)
+    cap = max(1, (bottom - y0 - reserve) // max(1, round(ns * 1.2)))
+    if len(lines) > cap:                                       # không đủ chỗ: cắt tên, thêm dấu "…"
+        lines = lines[:cap]
+        last = lines[-1]
+        while last and d.textlength(last + "…", font=f_n) > name_w:
+            last = last[:-1]
+        lines[-1] = last.rstrip() + "…"
     yy = y0
     for line in lines:
         d.text((name_x, yy), line, font=f_n, fill=BLACK)
