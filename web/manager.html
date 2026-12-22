@@ -8,7 +8,7 @@
   :root { --bg:#f6f5f1; --card:#fff; --ink:#1d1d1b; --mute:#6b6a66; --line:#dcdad3; --acc:#b3261e; --ok:#1b6e3c; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
-  #tabs { display:flex; gap:4px; margin-left:18px; }
+  #tabs { display:flex; gap:4px; margin-left:18px; overflow-x:auto; min-width:0; } #tabs button { white-space:nowrap; flex:none; }
   #tabs button { border-color:transparent; background:none; color:var(--mute); font-weight:600; }
   #tabs button.on { color:var(--ink); background:var(--bg); border-color:var(--line); }
   body { margin:0; font:15px/1.5 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
@@ -69,13 +69,23 @@
   .dz .form { display:grid; grid-template-columns:auto 1fr; gap:7px 10px; align-items:center; font-size:14px; }
   .dz .form h4 { grid-column:1 / -1; margin:10px 0 0; font-size:13px; color:var(--mute); text-transform:uppercase; letter-spacing:.04em; }
   .dz .form input:not([type=checkbox]), .dz .form select { width:100%; }
+  .phg { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; margin-top:10px; }
+  .ph { position:relative; border:1px solid var(--line); border-radius:8px; padding:6px; cursor:pointer; background:#fff; }
+  .ph.on { outline:2px solid var(--ink); }
+  .ph img { width:100%; aspect-ratio:4/3; object-fit:contain; image-rendering:pixelated; display:block; background:#fafafa; }
+  .ph .al { position:absolute; top:10px; left:10px; background:rgba(255,255,255,.92); border-radius:5px; padding:0 6px 0 3px; font-size:12px; }
+  .ph .nm { font-size:12px; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px; }
+  #phDrop.drag { outline:2px dashed var(--ink); }
+  .pgrid { display:inline-grid; grid-template-columns:repeat(3,28px); gap:3px; } .pgrid button { width:28px; height:20px; padding:0; }
+  #phPrev { cursor:crosshair; }
+  label.btnlike { padding:6px 13px; border-radius:7px; border:1px solid var(--ink); cursor:pointer; background:var(--ink); color:#fff; }
   .dz .pv { position:sticky; top:80px; } .dz .pv img { width:100%; max-width:800px; border:1px solid var(--line); background:#fff; image-rendering:pixelated; display:block; }
 </style>
 </head>
 <body>
 <header>
   <h1 style="flex:none">Eink Fleet</h1>
-  <nav id="tabs"><button data-tab="tabDevices" class="on">Thiết bị và kết nối</button><button data-tab="tabContent">Nội dung màn hình</button><button data-tab="tabPrices">Bảng giá</button><button data-tab="tabDesign">Thiết kế thẻ giá</button><button data-tab="tabGroups">Nhóm hàng và biểu tượng</button></nav>
+  <nav id="tabs"><button data-tab="tabDevices" class="on">Thiết bị và kết nối</button><button data-tab="tabContent">Nội dung màn hình</button><button data-tab="tabPrices">Bảng giá</button><button data-tab="tabDesign">Thiết kế thẻ giá</button><button data-tab="tabGroups">Nhóm hàng và biểu tượng</button><button data-tab="tabPhotos">Ảnh cá nhân</button></nav>
   <span class="spacer"></span>
 </header>
 <main>
@@ -167,6 +177,39 @@
   <div class="card"><b>Biểu tượng vẽ sẵn</b>
     <div id="iconGallery" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"></div></div>
   </section>
+  <section id="tabPhotos" hidden>
+  <div class="card" id="phDrop">
+    <div class="head"><b style="font-size:16px">Ảnh cá nhân</b><span class="meta" id="phCount"></span><span class="spacer"></span>
+      <label class="btnlike">Tải ảnh lên<input type="file" id="phUpload" accept="image/*,.heic,.heif" multiple hidden></label>
+      <select id="phBlankColor"><option value="white">nền trắng</option><option value="black">nền đen</option><option value="red">nền đỏ</option></select><button id="phBlank">Tạo trang chữ</button>
+      <label class="meta">Xem theo <select id="phDev"></select></label>
+    </div>
+    <p class="meta">Bấm một ảnh để chỉnh và thêm chữ. Đánh dấu "bộ ảnh" ở góc ảnh để đưa vào bộ ảnh xoay vòng bên dưới. Kéo thả nhiều ảnh vào khung này để tải lên (nhận cả ảnh HEIC của iPhone). "Tạo trang chữ" làm một trang nền màu chỉ có chữ.</p>
+    <div id="phGallery" class="phg"></div>
+  </div>
+  <div class="card" id="phEditor" hidden>
+    <div class="dz">
+      <div class="form" id="phForm"></div>
+      <div class="pv">
+        <div class="row" style="margin-top:0"><b id="phName"></b><span class="meta" id="phSaved"></span></div>
+        <img id="phPrev" alt="Xem trước" style="margin-top:8px">
+        <p class="meta">Đây là ảnh đúng như màn eink sẽ hiện. Bấm lên ảnh để đặt vị trí cho dòng chữ đang chọn (điểm bấm là điểm neo theo căn lề). Chỉnh sửa tự lưu.</p>
+        <div class="row"><b>Gửi ảnh này lên</b> <select id="phSendDev"></select> <select id="phSendSlot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select> <button class="primary" id="phSend">Gửi ngay</button></div>
+        <div class="row"><button id="phReset">Bỏ mọi chỉnh sửa</button> <button class="danger" id="phDel">Xoá ảnh</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <b style="font-size:16px">Bộ ảnh xoay vòng</b>
+    <p class="meta">Một ô của thiết bị tự đổi sang ảnh khác theo chu kỳ 1–24 giờ. Ảnh đã chỉnh và chữ được giữ nguyên khi gửi. Màn eink chỉ vẽ lại khi tới giờ đổi ảnh.</p>
+    <div class="row"><label>Thiết bị <select id="alDev"></select></label> <label>Ô <select id="alSlot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select></label>
+      <label>Đổi ảnh mỗi <select id="alHours"><option value="1" >1 giờ</option><option value="2" >2 giờ</option><option value="3" >3 giờ</option><option value="4" >4 giờ</option><option value="5" >5 giờ</option><option value="6" >6 giờ</option><option value="7" >7 giờ</option><option value="8" >8 giờ</option><option value="9" >9 giờ</option><option value="10" >10 giờ</option><option value="11" >11 giờ</option><option value="12" >12 giờ</option><option value="13" >13 giờ</option><option value="14" >14 giờ</option><option value="15" >15 giờ</option><option value="16" >16 giờ</option><option value="17" >17 giờ</option><option value="18" >18 giờ</option><option value="19" >19 giờ</option><option value="20" >20 giờ</option><option value="21" >21 giờ</option><option value="22" >22 giờ</option><option value="23" >23 giờ</option><option value="24" selected>24 giờ</option></select></label>
+      <label>Thứ tự <select id="alOrder"><option value="seq">Lần lượt</option><option value="random">Ngẫu nhiên</option></select></label>
+      <label><input type="checkbox" id="alShow"> Chuyển màn sang ô này mỗi lần đổi ảnh</label></div>
+    <div class="row"><span class="meta" id="alInfo"></span></div>
+    <div class="row"><button id="alAll">Chọn tất cả ảnh</button> <button id="alNone">Bỏ chọn</button> <button class="primary" id="alSave">Lưu bộ ảnh và gửi</button> <button id="alNext">Đổi sang ảnh tiếp theo</button></div>
+  </div>
+  </section>
   <div class="card"><b>Nhật ký</b><div id="log" style="margin-top:8px"></div></div>
 </main>
 <dialog id="dlg">
@@ -207,10 +250,10 @@ async function api(method, url, body, raw) {
 async function refresh(force) {
   try { state = await api('GET', '/api/state'); } catch { return; }
   // Chỉ vẽ lại khi dữ liệu thật sự đổi (tránh tải lại ảnh xem trước mỗi 2 giây)
-  const key = JSON.stringify([state.devices.map(d => ({ ...d, job: null })), state.images, state.groups, Object.keys(state.prices).length, Object.keys(state.templates)]);
+  const key = JSON.stringify([state.devices.map(d => ({ ...d, job: null })), state.images, state.photos, state.groups, Object.keys(state.prices).length, Object.keys(state.templates)]);
   if (force || (!editing && key !== lastKey)) { lastKey = key; render(); }
   else updateJobs();
-  renderTable(); renderGroups(); renderNotices(); renderPrices(); renderWeb(); renderDesignList();
+  renderTable(); renderGroups(); renderNotices(); renderPrices(); renderWeb(); renderDesignList(); renderPhotos();
   $('#log').textContent = state.log.map(l => `[${l.t}] ${l.device ? l.device + ': ' : ''}${l.msg}`).join('\n');
 }
 
@@ -268,7 +311,7 @@ function slotHtml(d, n) {
   const imgs = state.images.map(f => `<option ${c.file === f ? 'selected' : ''}>${esc(f)}</option>`).join('');
   const prev = c.type ? `<img src="/api/devices/${d.id}/slots/${n}/preview.png?t=${Date.now()}" alt="Xem trước">` : '<div class="empty">Chưa gán nội dung</div>';
   return `<div class="slot" data-slot="${n}">
-    <h3><span>Slot ${n}</span><span class="meta">${sent ? 'gửi lúc ' + new Date(sent.time * 1000).toLocaleString('vi-VN') : 'chưa gửi'}</span></h3>
+    <h3><span>${d.model.kind === 'nrf_epd' ? 'Nội dung màn hình' : 'Slot ' + n}</span><span class="meta">${sent ? 'gửi lúc ' + new Date(sent.time * 1000).toLocaleString('vi-VN') : 'chưa gửi'}</span></h3>
     ${prev}
     <div class="row"><label>Nội dung <select class="f-type">${opts}</select></label></div>
     <div class="row f-image" ${c.type === 'image' ? '' : 'hidden'}>
@@ -277,8 +320,15 @@ function slotHtml(d, n) {
       <select class="f-fit"><option value="cover" ${c.fit !== 'contain' ? 'selected' : ''}>Lấp đầy</option><option value="contain" ${c.fit === 'contain' ? 'selected' : ''}>Vừa khung</option></select>
       <select class="f-mode"><option value="bwr" ${c.mode !== 'bw' ? 'selected' : ''}>Đen/trắng/đỏ</option><option value="bw" ${c.mode === 'bw' ? 'selected' : ''}>Đen/trắng</option></select>
       <label><input type="checkbox" class="f-dither" ${c.dither === false ? '' : 'checked'}> Khuếch tán</label>
+      <span class="meta" style="flex-basis:100%">Chỉnh ảnh, cắt và chèn chữ ở nhãn "Ảnh cá nhân"; ảnh đã chỉnh ở đó sẽ dùng chỉnh sửa ấy thay cho các thông số này.</span>
       <label>Sáng <input type="number" class="f-bright" step="0.1" min="0.3" max="2.5" value="${c.brightness ?? 1}"></label>
       <label>Tương phản <input type="number" class="f-contrast" step="0.1" min="0.3" max="2.5" value="${c.contrast ?? 1}"></label>
+    </div>
+    <div class="row f-photos" ${c.type === 'photos' ? '' : 'hidden'}>
+      <label>Đổi ảnh mỗi <select class="f-hours">${Array.from({ length: 24 }, (_, i) => i + 1).map(h => `<option value="${h}" ${(c.hours || 24) === h ? 'selected' : ''}>${h} giờ</option>`).join('')}</select></label>
+      <select class="f-order"><option value="seq">Lần lượt</option><option value="random" ${c.order === 'random' ? 'selected' : ''}>Ngẫu nhiên</option></select>
+      <button class="b-next" data-ble>Ảnh tiếp theo</button>
+      <span class="meta">${c.type === 'photos' ? `Bộ ${(c.album || []).length || 'tất cả'} ảnh · đang hiện ${esc(c.current || (c.album || [])[0] || 'ảnh đầu')}. ` : ''}Chọn ảnh và chỉnh chữ ở nhãn "Ảnh cá nhân".</span>
     </div>
     <div class="row f-price" ${c.type === 'price_tag' ? '' : 'hidden'}>
       <label>Mẫu thẻ giá <select class="f-template">${Object.entries(state.templates).map(([k, v]) => `<option value="${k}" ${(c.template || 'default') === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
@@ -287,26 +337,41 @@ function slotHtml(d, n) {
       <label>Tài khoản <input class="f-account" value="${esc(c.account || '')}" placeholder="tên hoặc email" style="width:190px"></label>
       <span class="meta">4 chữ cái đầu sẽ hiện trên tiêu đề</span>
     </div>
-    <div class="row">
+    <div class="row f-ivrow" ${c.type === 'photos' ? 'hidden' : ''}>
       <label>Tự cập nhật mỗi <input type="number" class="f-interval" min="0" max="1440" value="${c.interval_min || 0}"> phút</label>
       <span class="meta">(0 = không tự gửi, tối thiểu ${state.min_interval})</span>
     </div>
     <div class="row"><label><input type="checkbox" class="f-show" ${c.show_after ? 'checked' : ''}> Chuyển sang ô này mỗi lần tự cập nhật</label></div>
-    <div class="row">
+    <div class="row" ${d.model.kind === 'nrf_epd' ? 'hidden' : ''}>
       <label>Hiển thị khi xoay vòng <input type="number" class="f-slotdur" min="0" max="250" value="${d.status ? d.status.durations[4 + +n] : ''}" ${d.status ? '' : 'disabled placeholder="?"'}> phút</label>
       <span class="meta">${d.status ? (d.status.durations[4 + +n] ? 'đang hiện trong vòng xoay' : '0 = không hiện trong vòng xoay') : 'bấm "Đọc trạng thái" để tải'}</span>
     </div>
-    <div class="row">
+    <div class="row" ${d.model.kind === 'nrf_epd' ? 'hidden' : ''}>
       ${d.lock === n ? `<button class="b-unlock danger">Bỏ khoá hiển thị</button><span class="meta">Màn hình đang khoá ở ô này</span>` : `<button class="b-lock" title="Chỉ hiện ô này, không xoay sang ô khác">Khoá hiển thị ô này</button>`}
     </div>
     <div class="row">
       <button class="b-save">Lưu</button>
       <button class="b-send primary" data-ble>Gửi ngay</button>
-      <button class="b-show" data-ble>Hiện ô này</button>
+      ${d.model.kind === 'nrf_epd' ? '' : '<button class="b-show" data-ble>Hiện ô này</button>'}
     </div>
   </div>`;
 }
 
+function nrfHtml(d) {
+  const c = d.calib || {}, s = d.nrf;
+  const info = s ? `Firmware EPD-nRF5 · phiên bản ${esc(s.version)} · mã màn 0x${(s.model_id ?? 0).toString(16).padStart(2, '0')} · gói ${s.mtu} byte${s.rle ? ' · có nén' : ''}` : 'Bấm "Kiểm tra" để đọc cấu hình từ màn.';
+  return `<div class="slots" style="grid-template-columns:minmax(330px,520px) 1fr">${slotHtml(d, '1')}
+    <div class="slot"><h3><span>Hiệu chỉnh màn hình</span></h3>
+      <div class="meta">${esc(d.model.panel)} · ${d.model.width}×${d.model.height} · ${d.model.colors >= 3 ? 'đen/trắng/đỏ' : 'đen/trắng'}</div>
+      <div class="meta">${info}</div>
+      <div class="row"><label>Xoay ảnh <select class="n-rot">${[0, 90, 180, 270].map(r => `<option value="${r}" ${+c.rotate === r ? 'selected' : ''}>${r}°</option>`).join('')}</select></label>
+        <label><input type="checkbox" class="n-red" ${c.red_invert ? 'checked' : ''}> Đảo lớp đỏ</label>
+        <label>Lệch ngang <input type="number" class="n-x" min="0" max="16" value="${c.x_offset || 0}"> điểm</label>
+        <label>Kiểu gói <select class="n-flags">${[['auto', 'Tự nhận'], ['nibble', 'Bản 2.13"'], ['bits', 'Bản gốc mới']].map(([v, t]) => `<option value="${v}" ${(c.flags || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+      <div class="row"><button class="b-calib">Lưu hiệu chỉnh</button> <button class="b-test primary" data-ble>Vẽ ảnh thử</button></div>
+      <p class="meta">Ảnh thử có chữ "TRÊN-TRÁI" ở góc trên bên trái, mũi tên chỉ lên và khối đỏ bên phải. Nếu chữ bị xoay hoặc lật, đổi "Xoay ảnh"; nếu cả màn đỏ mà khối lại trắng, bật "Đảo lớp đỏ"; ảnh bị lệch mép thì chỉnh "Lệch ngang". Màn 3 màu vẽ lại mất khoảng 15–20 giây.</p>
+    </div></div>`;
+}
 function deviceHtml(d) {
   const st = d.status, m = d.model;
   const seen = d.last_seen ? 'kết nối cuối ' + new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa kết nối lần nào';
@@ -320,22 +385,22 @@ function deviceHtml(d) {
     <div class="head">
       <input class="label" value="${esc(d.label)}" title="Tên gợi nhớ">
       <label class="meta">Mã máy <input class="code" value="${esc(d.code)}" style="width:110px"></label>
-      <span class="meta">${esc(d.name)} · ${d.address} · ${m.width}×${m.height} · firmware ${m.firmware} · ${seen}</span>${d.lock ? `<b style="color:var(--acc);font-size:13px">Đang khoá hiển thị Slot ${d.lock}</b>` : ''}
+      <span class="meta">${esc(d.name)} · ${d.address} · ${m.width}×${m.height} · ${m.kind === 'nrf_epd' ? 'EPD-nRF5' : 'firmware ' + m.firmware} · ${seen}</span>${d.lock ? `<b style="color:var(--acc);font-size:13px">Đang khoá hiển thị Slot ${d.lock}</b>` : ''}
       <span class="spacer"></span>
-      <button class="b-time" data-ble>Đặt giờ</button>
-      <button class="b-status" data-ble>Đọc trạng thái</button>
+      ${d.model.kind === 'nrf_epd' ? '<button class="b-test" data-ble>Vẽ ảnh thử</button>' : '<button class="b-time" data-ble>Đặt giờ</button>'}
+      <button class="b-status" data-ble>${d.model.kind === 'nrf_epd' ? 'Kiểm tra' : 'Đọc trạng thái'}</button>
       <button class="b-del danger">Xoá</button>
     </div>
     <div class="row"><input class="note" placeholder="Ghi chú (vị trí, người dùng…)" value="${esc(d.note)}" style="flex:1"></div>
     <div id="job-${d.id}">${jobHtml(d.job)}</div>
-    <details open><summary>Nội dung các ô</summary><div class="slots">${[1,2,3,4,5].map(n => slotHtml(d, String(n))).join('')}</div></details>
-    <details><summary>Thời lượng màn hình và cài đặt</summary><div style="margin-top:10px">${dur}</div></details>
+    ${d.model.kind === 'nrf_epd' ? nrfHtml(d) : `<details open><summary>Nội dung các ô</summary><div class="slots">${[1,2,3,4,5].map(n => slotHtml(d, String(n))).join('')}</div></details>
+    <details><summary>Thời lượng màn hình và cài đặt</summary><div style="margin-top:10px">${dur}</div></details>`}
   </div>`;
 }
 
 function slotSummary(d) {
-  const short = { image: 'Ảnh', price_tag: 'Bảng giá', claude_usage: 'Claude' };
-  const s = Object.entries(d.slots || {}).map(([n, c]) => `S${n}: ${short[c.type] || c.type}${c.interval_min ? ' / ' + c.interval_min + 'ph' : ''}`);
+  const short = { image: 'Ảnh', photos: 'Bộ ảnh', price_tag: 'Bảng giá', claude_usage: 'Claude' };
+  const s = Object.entries(d.slots || {}).map(([n, c]) => `S${n}: ${short[c.type] || c.type}${c.type === 'photos' ? ' / ' + c.hours + 'h' : c.interval_min ? ' / ' + c.interval_min + 'ph' : ''}`);
   return s.length ? s.join(', ') : '—';
 }
 function jobShort(j) {
@@ -363,7 +428,7 @@ function renderTable() {
   $('#devTable').innerHTML = '<tr><th>Mã máy</th><th>Tên gợi nhớ</th><th>Thiết bị</th><th>Địa chỉ</th><th>Sản phẩm (bảng giá)</th><th>Nội dung các ô</th><th>Kết nối cuối</th><th>Trạng thái</th><th></th></tr>' +
     list.map(d => { const p = state.prices[(d.code || '').toUpperCase()]; return `<tr data-row="${d.id}" style="${d.id === selected ? 'background:#f0efe9' : ''}">
       <td><b>${esc(d.code || '—')}</b></td><td>${esc(d.label)}${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}</td>
-      <td>${esc(d.name)}<div class="meta">${d.model.width}×${d.model.height} · fw ${d.model.firmware}</div></td><td class="meta">${d.address}</td>
+      <td>${esc(d.name)}<div class="meta">${d.model.width}×${d.model.height} · ${d.model.kind === 'nrf_epd' ? 'EPD-nRF5' : 'fw ' + d.model.firmware}</div></td><td class="meta">${d.address}</td>
       <td>${p ? esc(p.name) : '<span class="meta">chưa có giá</span>'}</td><td class="meta">${esc(slotSummary(d))}</td>
       <td class="meta">${d.last_seen ? new Date(d.last_seen * 1000).toLocaleString('vi-VN') : 'chưa'}</td><td class="meta">${connState(d)}</td>
       <td style="white-space:nowrap"><button data-act="check">Kiểm tra</button> <button data-act="time">Đặt giờ</button> <button data-act="open">Nội dung</button> <button data-act="edit">Sửa</button> <button data-act="del" class="danger">Xoá</button></td></tr>`; }).join('');
@@ -400,6 +465,11 @@ function slotCfg(el) {
   });
   if (type === 'claude_usage') cfg.account = el.querySelector('.f-account').value.trim();
   if (type === 'price_tag') cfg.template = el.querySelector('.f-template').value;
+  if (type === 'photos') {
+    const d = state.devices.find(x => x.id === el.closest('.card').dataset.dev), old = ((d && d.slots) || {})[el.dataset.slot] || {};
+    Object.assign(cfg, { album: old.type === 'photos' ? old.album || [] : [], order: el.querySelector('.f-order').value, hours: +el.querySelector('.f-hours').value });
+    cfg.interval_min = cfg.hours * 60;
+  }
   return cfg;
 }
 
@@ -410,7 +480,7 @@ document.addEventListener('change', async e => {
   const card = e.target.closest('.card[data-dev]'); if (!card) return;
   const id = card.dataset.dev, slot = e.target.closest('.slot');
   if (e.target.matches('.label, .note, .code')) { try { await api('PATCH', `/api/devices/${id}`, { label: card.querySelector('.label').value, note: card.querySelector('.note').value, code: card.querySelector('.code').value }); } catch {} editing = false; refresh(true); return; }
-  if (e.target.matches('.f-type')) { slot.querySelector('.f-image').hidden = e.target.value !== 'image'; slot.querySelector('.f-claude').hidden = e.target.value !== 'claude_usage'; slot.querySelector('.f-price').hidden = e.target.value !== 'price_tag'; }
+  if (e.target.matches('.f-type')) { slot.querySelector('.f-image').hidden = e.target.value !== 'image'; slot.querySelector('.f-claude').hidden = e.target.value !== 'claude_usage'; slot.querySelector('.f-price').hidden = e.target.value !== 'price_tag'; slot.querySelector('.f-photos').hidden = e.target.value !== 'photos'; slot.querySelector('.f-ivrow').hidden = e.target.value === 'photos'; }
   if (e.target.matches('.f-upload') && e.target.files[0]) {
     const fd = new FormData(); fd.append('file', e.target.files[0]);
     const r = await api('POST', '/api/images', fd);
@@ -431,6 +501,9 @@ document.addEventListener('click', async e => {
     else if (b.matches('.b-send')) { notify(id, `Gửi Slot ${n}`); await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); await api('POST', `/api/devices/${id}/slots/${n}/send`); await saveSlotDur(id, slot, n); }
     else if (b.matches('.b-lock')) { if (!d0.status) { toast('Bấm "Đọc trạng thái" trước để lưu lại thời lượng hiện tại'); return; } if (!confirm(`Khoá màn hình ở Slot ${n}? Các màn khác sẽ tắt khỏi vòng xoay; bấm "Bỏ khoá" để trả lại như cũ.`)) return; await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); notify(id, `Khoá hiển thị Slot ${n}`); await api('POST', `/api/devices/${id}/action`, { kind: 'lock', slot: n }); }
     else if (b.matches('.b-unlock')) { notify(id, 'Bỏ khoá hiển thị'); await api('POST', `/api/devices/${id}/action`, { kind: 'unlock' }); }
+    else if (b.matches('.b-next')) { await api('PUT', `/api/devices/${id}/slots/${n}`, slotCfg(slot) || {}); notify(id, 'Đổi sang ảnh tiếp theo'); const r = await api('POST', `/api/devices/${id}/slots/${n}/next`); toast('Ảnh tiếp theo: ' + r.current); }
+    else if (b.matches('.b-calib')) { const s = b.closest('.slot'); await api('POST', `/api/devices/${id}/action`, { kind: 'calib', rotate: +s.querySelector('.n-rot').value, red_invert: s.querySelector('.n-red').checked, x_offset: +s.querySelector('.n-x').value || 0, flags: s.querySelector('.n-flags').value }); toast('Đã lưu hiệu chỉnh'); }
+    else if (b.matches('.b-test')) { const s = card.querySelector('.n-rot') && card.querySelector('.n-rot').closest('.slot'); if (s) await api('POST', `/api/devices/${id}/action`, { kind: 'calib', rotate: +s.querySelector('.n-rot').value, red_invert: s.querySelector('.n-red').checked, x_offset: +s.querySelector('.n-x').value || 0, flags: s.querySelector('.n-flags').value }); notify(id, 'Vẽ ảnh thử'); await api('POST', `/api/devices/${id}/action`, { kind: 'test' }); }
     else if (b.matches('.b-show')) { notify(id, `Hiện Slot ${n}`); await api('POST', `/api/devices/${id}/action`, { kind: 'show', index: 4 + +n }); }
     else if (b.matches('.b-dur')) {
       const d = state.devices.find(x => x.id === id), minutes = [...d.status.durations];
@@ -851,6 +924,228 @@ $('#btnTDel').onclick = async () => {
   if (!confirm(`Xoá mẫu "${state.templates[tCur].name}"? Các ô đang dùng mẫu này sẽ quay về mẫu mặc định.`)) return;
   try { await api('DELETE', '/api/templates/' + tCur); tCur = 'default'; await refresh(); renderDesignList(true); } catch {}
 };
+
+// ---------- Ảnh cá nhân ----------
+const ph = { name: null, ed: null, active: 0, key: '', dkey: '', album: new Set(), saveT: 0, prevT: 0, seq: 0, dirty: false, ver: {} };
+const COLS = [['black', 'Đen'], ['red', 'Đỏ'], ['white', 'Trắng']];
+const fSel = (attr, key, val, opts) => `<select ${attr}="${key}">${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+const fRng = (attr, key, val, min, max, step) => `<span style="display:flex;gap:6px;align-items:center"><input type="range" ${attr}="${key}" min="${min}" max="${max}" step="${step}" value="${val}" style="flex:1"><output style="min-width:38px;text-align:right">${(+val).toFixed(step < 1 ? 2 : 0)}</output></span>`;
+const fChk = (attr, key, val, label) => `<label style="white-space:nowrap"><input type="checkbox" ${attr}="${key}" ${val ? 'checked' : ''}> ${label}</label>`;
+
+function phDevOpts(cur) { return state.devices.map(d => `<option value="${d.id}" ${d.id === cur ? 'selected' : ''}>${esc(d.code || '')} — ${esc(d.label)} (${d.model.width}×${d.model.height})</option>`).join(''); }
+
+function renderPhotos() {
+  if (!state || !state.photos) return;
+  const dkey = state.devices.map(d => d.id + d.label + d.code).join('|');
+  if (dkey !== ph.dkey) {
+    ph.dkey = dkey;
+    for (const s of ['#phDev', '#phSendDev', '#alDev']) { const v = $(s).value; $(s).innerHTML = phDevOpts(v); }
+    alLoad();
+  }
+  $('#phCount').textContent = `${state.photos.length} ảnh`;
+  const key = JSON.stringify([state.photos, $('#phDev').value, [...ph.album], ph.ver, ph.name]);
+  if (key !== ph.key) { ph.key = key; drawGallery(); }
+  alInfo();
+}
+
+function drawGallery() {
+  const dev = $('#phDev').value;
+  $('#phGallery').innerHTML = state.photos.length ? state.photos.map(p => `<div class="ph ${p.name === ph.name ? 'on' : ''}" data-name="${esc(p.name)}" title="Bấm để chỉnh">
+      <img loading="lazy" alt="" src="/api/photos/${encodeURIComponent(p.name)}/preview.png?device=${dev}&v=${p.mtime}-${ph.ver[p.name] || 0}">
+      <label class="al" title="Đưa vào bộ ảnh xoay vòng"><input type="checkbox" data-al ${ph.album.has(p.name) ? 'checked' : ''}> bộ ảnh</label>
+      <div class="nm">${p.page ? 'Trang chữ · ' : ''}${esc(p.name)}${p.texts ? ` · ${p.texts} dòng chữ` : ''}</div></div>`).join('')
+    : '<div class="meta">Chưa có ảnh. Bấm "Tải ảnh lên" hoặc kéo thả ảnh vào khung này.</div>';
+}
+
+$('#phGallery').addEventListener('click', e => {
+  const card = e.target.closest('.ph'); if (!card) return;
+  if (e.target.matches('[data-al]')) { e.target.checked ? ph.album.add(card.dataset.name) : ph.album.delete(card.dataset.name); ph.key = ''; alInfo(); return; }
+  if (e.target.closest('label.al')) return;
+  phOpen(card.dataset.name);
+});
+
+async function phOpen(name) {
+  await phSave();
+  let r; try { r = await api('GET', '/api/photos/' + encodeURIComponent(name)); } catch { return; }
+  ph.name = name; ph.ed = r.edit; ph.active = 0; ph.dirty = false;
+  $('#phEditor').hidden = false; $('#phName').textContent = name; $('#phSaved').textContent = '';
+  document.querySelectorAll('#phGallery .ph').forEach(x => x.classList.toggle('on', x.dataset.name === name));
+  phForm(); phPreview();
+  $('#phEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function phForm() {
+  const e = ph.ed, t = e.texts[ph.active];
+  let h = `<h4>Ảnh</h4>
+    <span>Nền</span>${fSel('data-e', 'bg', e.bg, [['image', 'Ảnh'], ['white', 'Trắng (trang chữ)'], ['black', 'Đen (trang chữ)'], ['red', 'Đỏ (trang chữ)']])}
+    <span>Cách đặt</span>${fSel('data-e', 'fit', e.fit, [['cover', 'Lấp đầy (cắt bớt mép)'], ['contain', 'Vừa khung (chừa nền trắng)']])}
+    <span>Phóng to</span>${fRng('data-e', 'zoom', e.zoom, 1, 4, 0.05)}
+    <span>Vị trí ngang</span>${fRng('data-e', 'cx', e.cx, 0, 1, 0.01)}
+    <span>Vị trí dọc</span>${fRng('data-e', 'cy', e.cy, 0, 1, 0.01)}
+    <span>Xoay</span><span><button type="button" data-rot="-90">⟲ Trái</button> <button type="button" data-rot="90">⟳ Phải</button> ${fChk('data-e', 'flip', e.flip, 'Lật ngang')}</span>
+    <span>Độ sáng</span>${fRng('data-e', 'brightness', e.brightness, 0.3, 2.5, 0.05)}
+    <span>Tương phản</span>${fRng('data-e', 'contrast', e.contrast, 0.3, 2.5, 0.05)}
+    <span>Độ nét</span>${fRng('data-e', 'sharpness', e.sharpness, 0, 3, 0.1)}
+    <span>Màu</span><span>${fSel('data-e', 'mode', e.mode, [['bwr', 'Đen / trắng / đỏ'], ['bw', 'Đen / trắng']])} ${fChk('data-e', 'dither', e.dither, 'Khuếch tán điểm')}</span>
+    <span>Viền khung</span><span>${fSel('data-e', 'border', e.border, [['none', 'Không'], ['black', 'Đen'], ['red', 'Đỏ']])} dày <input type="number" data-e="border_w" min="1" max="20" value="${e.border_w}"></span>
+    <h4>Chữ trên ảnh</h4>
+    <span>Dòng chữ</span><div class="row" style="margin:0">${e.texts.map((x, i) => `<button type="button" data-layer="${i}" class="${i === ph.active ? 'primary' : ''}">${esc((x.text || '(trống)').split('\n')[0].slice(0, 18))}</button>`).join('')}
+      <select id="phAddText"><option value="">+ Thêm chữ…</option><option value="plain">Chữ thường</option>${Object.entries(state.text_presets).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join('')}</select></div>`;
+  if (t) h += `<span>Nội dung</span><textarea data-t="text" rows="3" style="width:100%;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px">${esc(t.text)}</textarea>
+    <span>Kiểu nhanh</span>${fSel('data-tp', 'x', '', [['', '(giữ nguyên)'], ...Object.entries(state.text_presets).map(([k, p]) => [k, p.name])])}
+    <span>Phông chữ</span>${fSel('data-t', 'font', t.font, Object.entries(state.photo_fonts))}
+    <span>Cỡ chữ</span>${fRng('data-t', 'size', t.size, 8, 160, 1)}
+    <span>Kiểu chữ</span><span>${fChk('data-t', 'bold', t.bold, '<b>Đậm</b>')} ${fChk('data-t', 'italic', t.italic, '<i>Nghiêng</i>')} ${fChk('data-t', 'underline', t.underline, '<u>Gạch chân</u>')} ${fChk('data-t', 'upper', t.upper, 'IN HOA')}</span>
+    <span>Màu chữ</span>${fSel('data-t', 'color', t.color, COLS)}
+    <span>Viền chữ</span><span>${fSel('data-t', 'outline', t.outline, [['none', 'Không'], ...COLS])} dày <input type="number" data-t="outline_w" min="1" max="8" value="${t.outline_w}"></span>
+    <span>Nền chữ</span>${fSel('data-t', 'bg', t.bg, [['none', 'Trong suốt'], ...COLS])}
+    <span>Căn lề</span>${fSel('data-t', 'align', t.align, [['left', 'Trái'], ['center', 'Giữa'], ['right', 'Phải']])}
+    <span>Vị trí nhanh</span><span class="pgrid">${[[.04, .1, 'left'], [.5, .1, 'center'], [.96, .1, 'right'], [.04, .5, 'left'], [.5, .5, 'center'], [.96, .5, 'right'], [.04, .9, 'left'], [.5, .9, 'center'], [.96, .9, 'right']].map(([x, y, a]) => `<button type="button" data-pos="${x},${y},${a}" title="${a === 'left' ? 'trái' : a === 'right' ? 'phải' : 'giữa'}"></button>`).join('')}</span>
+    <span>Ngang</span>${fRng('data-t', 'x', t.x, 0, 1, 0.01)}
+    <span>Dọc</span>${fRng('data-t', 'y', t.y, 0, 1, 0.01)}
+    <span>Độ rộng khung</span>${fRng('data-t', 'width', t.width, 0.1, 1, 0.01)}
+    <span>Giãn dòng</span>${fRng('data-t', 'spacing', t.spacing, 0.8, 2.5, 0.05)}
+    <span></span><span><button type="button" data-tl="up">Lên lớp trên</button> <button type="button" data-tl="down">Xuống lớp dưới</button> <button type="button" data-tl="dup">Nhân bản</button> <button type="button" data-tl="del" class="danger">Xoá dòng chữ</button></span>`;
+  $('#phForm').innerHTML = h;
+}
+
+$('#phForm').addEventListener('input', e => {
+  const el = e.target, t = ph.ed && ph.ed.texts[ph.active];
+  const val = el.type === 'checkbox' ? el.checked : (el.type === 'range' || el.type === 'number') ? +el.value : el.value;
+  if (el.dataset.e) ph.ed[el.dataset.e] = val;
+  else if (el.dataset.t && t) {
+    t[el.dataset.t] = val;
+    if (el.dataset.t === 'text') { const b = document.querySelector(`#phForm [data-layer="${ph.active}"]`); if (b) b.textContent = (val || '(trống)').split('\n')[0].slice(0, 18); }
+  } else return;
+  const o = el.parentElement.querySelector('output'); if (o) o.textContent = (+el.value).toFixed(+el.step < 1 ? 2 : 0);
+  phChanged();
+});
+$('#phForm').addEventListener('change', e => {
+  const el = e.target;
+  if (el.id === 'phAddText' && el.value) {
+    const p = state.text_presets[el.value];
+    ph.ed.texts.push({ ...state.photo_defaults.text, text: p ? p.name : 'Chữ mới', ...(p ? p.style : {}) });
+    ph.active = ph.ed.texts.length - 1; phForm(); phChanged();
+    const ta = document.querySelector('#phForm textarea'); if (ta) { ta.focus(); ta.select(); }
+  } else if (el.dataset.tp !== undefined && el.value) {
+    Object.assign(ph.ed.texts[ph.active], state.text_presets[el.value].style); phForm(); phChanged();
+  }
+});
+$('#phForm').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !ph.ed) return;
+  const T = ph.ed.texts, i = ph.active;
+  if (b.dataset.rot) { ph.ed.rotate = ((ph.ed.rotate + +b.dataset.rot) % 360 + 360) % 360; }
+  else if (b.dataset.layer) { ph.active = +b.dataset.layer; phForm(); return; }
+  else if (b.dataset.pos) { const [x, y, a] = b.dataset.pos.split(','); Object.assign(T[i], { x: +x, y: +y, align: a }); phForm(); }
+  else if (b.dataset.tl === 'del') { T.splice(i, 1); ph.active = Math.max(0, i - 1); phForm(); }
+  else if (b.dataset.tl === 'dup') { T.splice(i + 1, 0, { ...T[i], y: Math.min(1, T[i].y + 0.12) }); ph.active = i + 1; phForm(); }
+  else if (b.dataset.tl === 'up' && i < T.length - 1) { [T[i], T[i + 1]] = [T[i + 1], T[i]]; ph.active = i + 1; phForm(); }
+  else if (b.dataset.tl === 'down' && i > 0) { [T[i], T[i - 1]] = [T[i - 1], T[i]]; ph.active = i - 1; phForm(); }
+  else return;
+  phChanged();
+});
+
+function phChanged() {
+  ph.dirty = true; $('#phSaved').textContent = 'đang sửa…';
+  clearTimeout(ph.prevT); ph.prevT = setTimeout(phPreview, 220);
+  clearTimeout(ph.saveT); ph.saveT = setTimeout(phSave, 1200);
+}
+async function phSave() {
+  clearTimeout(ph.saveT);
+  if (!ph.name || !ph.dirty) return;
+  ph.dirty = false;
+  try { await api('PUT', '/api/photos/' + encodeURIComponent(ph.name), { edit: ph.ed }); ph.ver[ph.name] = (ph.ver[ph.name] || 0) + 1; $('#phSaved').textContent = 'đã lưu'; }
+  catch { ph.dirty = true; }
+}
+async function phPreview() {
+  if (!ph.name) return;
+  const seq = ++ph.seq;
+  const r = await fetch('/api/photos/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ph.name, edit: ph.ed, device: $('#phDev').value }) });
+  if (seq !== ph.seq) return;
+  if (!r.ok) { $('#phSaved').textContent = await r.text(); return; }
+  const img = $('#phPrev'), u = URL.createObjectURL(await r.blob());
+  if (img._u) URL.revokeObjectURL(img._u);
+  img._u = u; img.src = u;
+}
+$('#phPrev').onclick = e => {
+  const t = ph.ed && ph.ed.texts[ph.active];
+  if (!t) { toast('Thêm một dòng chữ trước, rồi bấm lên ảnh để đặt vị trí'); return; }
+  const r = e.target.getBoundingClientRect();
+  t.x = +((e.clientX - r.left) / r.width).toFixed(3); t.y = +((e.clientY - r.top) / r.height).toFixed(3);
+  phForm(); phChanged();
+};
+$('#phDev').onchange = () => { ph.key = ''; renderPhotos(); phPreview(); };
+
+async function phUpload(files) {
+  let last = null;
+  for (const f of files) {
+    const fd = new FormData(); fd.append('file', f); toast(`Đang tải ${f.name}…`);
+    try { last = (await api('POST', '/api/images', fd)).file; } catch {}
+  }
+  await refresh(true);
+  if (last) { toast(files.length > 1 ? `Đã tải ${files.length} ảnh` : 'Đã tải ảnh lên'); phOpen(last); }
+}
+$('#phUpload').onchange = e => { phUpload([...e.target.files]); e.target.value = ''; };
+$('#phDrop').addEventListener('dragover', e => { e.preventDefault(); $('#phDrop').classList.add('drag'); });
+$('#phDrop').addEventListener('dragleave', () => $('#phDrop').classList.remove('drag'));
+$('#phDrop').addEventListener('drop', e => { e.preventDefault(); $('#phDrop').classList.remove('drag'); const fs = [...e.dataTransfer.files].filter(f => /image|heic|heif/i.test(f.type + f.name)); if (fs.length) phUpload(fs); });
+$('#phBlank').onclick = async () => { try { const r = await api('POST', '/api/photos/blank', { color: $('#phBlankColor').value }); await refresh(true); phOpen(r.file); } catch {} };
+$('#phReset').onclick = () => { if (!ph.ed || !confirm('Bỏ mọi chỉnh sửa và chữ của ảnh này?')) return; ph.ed = JSON.parse(JSON.stringify(state.photo_defaults.edit)); ph.active = 0; phForm(); phChanged(); };
+$('#phDel').onclick = async () => {
+  if (!ph.name || !confirm(`Xoá ảnh "${ph.name}" khỏi máy? Ảnh gốc và chỉnh sửa sẽ mất, không khôi phục được.`)) return;
+  try { await api('DELETE', '/api/photos/' + encodeURIComponent(ph.name)); ph.album.delete(ph.name); ph.name = null; ph.dirty = false; $('#phEditor').hidden = true; await refresh(true); toast('Đã xoá ảnh'); } catch {}
+};
+$('#phSend').onclick = async () => {
+  if (!ph.name) return;
+  await phSave();
+  const id = $('#phSendDev').value, n = $('#phSendSlot').value, d = state.devices.find(x => x.id === id); if (!d) return;
+  const c = (d.slots || {})[n];
+  if (c && c.type !== 'image' && !confirm(`Slot ${n} của ${d.label} đang là "${state.sources[c.type] || c.type}". Thay bằng ảnh này?`)) return;
+  notify(id, `Gửi ảnh lên Slot ${n}`);
+  try { await api('PUT', `/api/devices/${id}/slots/${n}`, { type: 'image', file: ph.name, interval_min: 0, show_after: false }); await api('POST', `/api/devices/${id}/slots/${n}/send`); } catch {}
+};
+
+// Bộ ảnh xoay vòng
+function alCfg() { const d = state.devices.find(x => x.id === $('#alDev').value); return [d, d && (d.slots || {})[$('#alSlot').value]]; }
+function alLoad() {
+  if (!state) return;
+  const [d, c] = alCfg();
+  if (c && c.type === 'photos') { ph.album = new Set(c.album || []); $('#alHours').value = c.hours || 24; $('#alOrder').value = c.order || 'seq'; $('#alShow').checked = !!c.show_after; }
+  else ph.album = new Set();
+  ph.key = '';
+}
+function alInfo() {
+  const [d, c] = alCfg();
+  if (!d) { $('#alInfo').textContent = 'Chưa có thiết bị.'; return; }
+  const n = $('#alSlot').value;
+  const cur = c && c.type === 'photos'
+    ? `Slot ${n} đang là bộ ${(c.album || []).length || 'tất cả'} ảnh, đổi mỗi ${c.hours} giờ${c.order === 'random' ? ' (ngẫu nhiên)' : ''}; ảnh đang hiện: ${c.current || (c.album || [])[0] || 'ảnh đầu'}.`
+    : c ? `Slot ${n} đang là "${state.sources[c.type] || c.type}"; lưu bộ ảnh sẽ thay nội dung này.` : `Slot ${n} đang trống.`;
+  $('#alInfo').textContent = `Đã đánh dấu ${ph.album.size} ảnh${ph.album.size ? '' : ' (không đánh dấu = dùng tất cả ảnh)'}. ${cur}`;
+}
+$('#alDev').onchange = $('#alSlot').onchange = () => { alLoad(); renderPhotos(); };
+$('#alAll').onclick = () => { ph.album = new Set(state.photos.map(p => p.name)); renderPhotos(); };
+$('#alNone').onclick = () => { ph.album = new Set(); renderPhotos(); };
+$('#alSave').onclick = async () => {
+  const [d, c] = alCfg(); if (!d) return;
+  const n = $('#alSlot').value;
+  if (c && c.type !== 'photos' && !confirm(`Thay nội dung Slot ${n} ("${state.sources[c.type] || c.type}") bằng bộ ảnh?`)) return;
+  await phSave();
+  const names = state.photos.map(p => p.name).filter(x => ph.album.has(x)), hours = +$('#alHours').value;
+  notify(d.id, `Gửi bộ ảnh lên Slot ${n}`);
+  try {
+    await api('PUT', `/api/devices/${d.id}/slots/${n}`, { type: 'photos', album: names, hours, order: $('#alOrder').value, show_after: $('#alShow').checked, interval_min: hours * 60 });
+    await api('POST', `/api/devices/${d.id}/slots/${n}/send`);
+    toast(`Đã lưu bộ ${names.length || state.photos.length} ảnh, đổi ảnh mỗi ${hours} giờ`);
+  } catch {}
+};
+$('#alNext').onclick = async () => {
+  const [d, c] = alCfg();
+  if (!c || c.type !== 'photos') { toast('Ô này chưa là bộ ảnh; bấm "Lưu bộ ảnh và gửi" trước'); return; }
+  notify(d.id, 'Đổi sang ảnh tiếp theo');
+  try { const r = await api('POST', `/api/devices/${d.id}/slots/${$('#alSlot').value}/next`); toast('Ảnh tiếp theo: ' + r.current); } catch {}
+};
+window.addEventListener('beforeunload', () => { if (ph.dirty) phSave(); });
 
 refresh(true);
 (async function loop() { await refresh(); setTimeout(loop, busy() ? 700 : 2000); })();

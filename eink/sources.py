@@ -5,13 +5,14 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import claude_usage, design, prices
+from . import claude_usage, design, photos, prices
 from .render import BLACK, RED, WHITE, fit, font, new_canvas, quantize
 
 IMAGE_DIR = Path(__file__).resolve().parent.parent / "data" / "images"
 
 SOURCE_TYPES = {
     "image": "Ảnh tĩnh",
+    "photos": "Bộ ảnh cá nhân (đổi ảnh theo giờ)",
     "price_tag": "Bảng giá sản phẩm (theo mã máy)",
     "claude_usage": "Mức dùng Claude Code",
 }
@@ -61,18 +62,8 @@ def _num(n: int) -> str:
 
 
 def render_image(cfg: dict, w: int, h: int, colors: int) -> Image.Image:
-    path = IMAGE_DIR / Path(cfg.get("file", "")).name
-    if not path.is_file():
-        raise FileNotFoundError("Chưa chọn ảnh cho ô này")
-    with Image.open(path) as im:
-        img = fit(im, w, h, cfg.get("fit", "cover"))
-    return quantize(
-        img,
-        use_red=colors >= 3 and cfg.get("mode", "bwr") == "bwr",
-        dither=cfg.get("dither", True),
-        brightness=float(cfg.get("brightness", 1.0)),
-        contrast=float(cfg.get("contrast", 1.0)),
-    )
+    """Ảnh tĩnh: dùng chỉnh sửa và chữ đã lưu ở nhãn Ảnh cá nhân; chưa chỉnh thì dùng thông số của ô."""
+    return photos.render(cfg.get("file", ""), w, h, colors, fallback=cfg)
 
 
 def render_claude_usage(cfg: dict, w: int, h: int, colors: int, device_name: str = "") -> Image.Image:
@@ -142,7 +133,9 @@ def signature(cfg: dict, dev: dict | None = None) -> str:
     if kind == "image":
         p = IMAGE_DIR / Path(cfg.get("file", "")).name
         mt = p.stat().st_mtime if p.is_file() else 0
-        return f"image|{p.name}|{mt}|{cfg.get('fit')}|{cfg.get('mode')}|{cfg.get('dither')}|{cfg.get('brightness')}|{cfg.get('contrast')}"
+        return f"image|{p.name}|{mt}|{cfg.get('fit')}|{cfg.get('mode')}|{cfg.get('dither')}|{cfg.get('brightness')}|{cfg.get('contrast')}|{photos.signature(p.name)}"
+    if kind == "photos":
+        return "photos|" + photos.signature(photos.current(cfg))
     if kind == "claude_usage":
         s = claude_usage.summary()
         return f"claude|{cfg.get('account', '')}|" + "|".join(str(s[k][f]) for k in ("h5", "today", "d7") for f in ("messages", "output")) + "|" + ",".join(map(str, s["hours"]))
@@ -155,6 +148,8 @@ def render(cfg: dict, dev: dict) -> Image.Image:
     w, h, colors = model["width"], model["height"], model["colors"]
     if kind == "image":
         return render_image(cfg, w, h, colors)
+    if kind == "photos":
+        return photos.render(photos.current(cfg), w, h, colors)
     if kind == "price_tag":
         return render_price_tag(cfg, w, h, colors, dev)
     if kind == "claude_usage":

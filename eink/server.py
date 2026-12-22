@@ -10,7 +10,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import design, webprice, ble, prices, protocol as P, render, sources
+from . import nrfepd, photos, design, webprice, ble, prices, protocol as P, render, sources
 
 try:                                    # cho phép mở ảnh HEIC của iPhone nếu có thư viện
     import pillow_heif
@@ -88,8 +88,15 @@ async def run_job(dev: dict, title: str, work) -> None:
 
                 try:
                     async with ble_lock:
-                        status, _ = await ble.run(dev["address"], work, progress)
-                    if status:
+                        status, _ = await ble.run(dev["address"], work, progress, kind=dev["model"].get("kind", ""))
+                    if status and status.get("kind") == "nrf_epd":
+                        dev["nrf"] = status                    # cấu hình đọc từ màn NRF_EPD
+                        if status.get("model_id") is not None:
+                            old = dev["model"]
+                            dev["model"] = nrfepd.model_for(status["model_id"], status.get("rle", False))
+                            if old.get("model_id") != dev["model"]["model_id"] or old.get("width") != dev["model"]["width"]:
+                                dev["calib"] = nrfepd.default_calib(dev["model"])
+                    elif status:
                         dev["status"] = status
                     dev["last_seen"] = time.time()
                     job["step"] = "Xong"
@@ -112,6 +119,9 @@ async def send_slot(dev: dict, slot: str, show: bool | None = None) -> None:
     if not cfg:
         raise web.HTTPBadRequest(text="Ô này chưa gán nội dung")
     q = await asyncio.to_thread(sources.render, cfg, dev)
+    if dev["model"].get("kind") == "nrf_epd":
+        await send_nrf(dev, slot, cfg, q)
+        return
     black, red = render.planes(q)
     blob = P.full_screen_design(dev["model"]["width"], dev["model"]["height"], black, red)
     sig = await asyncio.to_thread(sources.signature, cfg, dev)
@@ -144,6 +154,19 @@ async def send_slot(dev: dict, slot: str, show: bool | None = None) -> None:
     await run_job(dev, f"Gửi Slot {slot} ({sources.SOURCE_TYPES.get(cfg['type'], cfg['type'])})", wrapped)
 
 
+async def send_nrf(dev: dict, slot: str, cfg: dict, q) -> None:
+    """Màn NRF_EPD chỉ có một màn hình: vẽ thẳng nội dung của ô lên màn."""
+    calib = dev.setdefault("calib", nrfepd.default_calib(dev["model"]))
+    black, red = nrfepd.encode(q, dev["model"], calib)
+    sig = await asyncio.to_thread(sources.signature, cfg, dev)
+
+    async def work(s) -> None:
+        await s.display(black, red, calib.get("flags", "auto"), lambda st, fr: jobs[dev["id"]].update(step=st, progress=fr))
+        dev.setdefault("sent", {})[slot] = {"time": time.time(), "sig": sig}
+
+    await run_job(dev, f"Vẽ màn hình ({sources.SOURCE_TYPES.get(cfg['type'], cfg['type'])})", work)
+
+
 class _ShowLater(Exception):
     pass
 
@@ -165,6 +188,9 @@ async def scheduler() -> None:
                     continue
                 dev["_tried"][slot] = time.time()
                 try:
+                    if cfg.get("type") == "photos":
+                        photos.advance(cfg)                # tới giờ đổi ảnh: chọn ảnh tiếp theo
+                        save()
                     if sent.get("sig") == await asyncio.to_thread(sources.signature, cfg, dev):
                         continue                       # nội dung không đổi, không vẽ lại
                     await send_slot(dev, slot)
@@ -185,10 +211,13 @@ def public(dev: dict) -> dict:
 
 async def api_state(_r: web.Request) -> web.Response:
     images = sorted(p.name for p in sources.IMAGE_DIR.glob("*") if p.is_file())
+    photo_list = photos.listing()
     return web.json_response({
         "devices": [public(d) for d in devices.values()],
         "sources": sources.SOURCE_TYPES, "images": images, "log": log[-60:],
         "screens": P.SCREEN_NAMES, "min_interval": MIN_INTERVAL, "prices": prices.load(), "price_columns": prices.columns(), "templates": design.load(), "presets": list(design.PRESETS), "price_web": webprice.settings(), "web_busy": web_lock.locked(), "template_schema": {k: list(v[2]) if isinstance(v[2], tuple) and isinstance(v[2][0], str) else None for k, v in design.SCHEMA.items()}, "groups": prices.groups(), "icons": __import__("eink.icons", fromlist=["x"]).listing(),
+        "photos": photo_list, "photo_fonts": {k: v[0] for k, v in photos.FONTS.items()}, "text_presets": {k: {"name": v[0], "style": v[1]} for k, v in photos.TEXT_PRESETS.items()},
+        "photo_defaults": {"edit": photos.DEFAULT_EDIT, "text": photos.DEFAULT_TEXT},
     })
 
 
@@ -210,10 +239,13 @@ async def api_add(r: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text="Địa chỉ không hợp lệ")
     did = addr.replace(":", "")
     name = str(b.get("name") or "EINK")
+    model = nrfepd.model_for(0x02) if nrfepd.is_nrf(name) else P.parse_model(name)
     devices.setdefault(did, {
         "id": did, "address": addr, "name": name, "label": str(b.get("label") or name), "note": "", "code": "M" + did[-4:],
-        "model": P.parse_model(name), "slots": {}, "sent": {}, "status": None, "last_seen": None,
+        "model": model, "slots": {}, "sent": {}, "status": None, "last_seen": None,
     })
+    if model.get("kind") == "nrf_epd":
+        devices[did].setdefault("calib", nrfepd.default_calib(model))
     save()
     note("Đã thêm vào danh mục", devices[did]["label"])
     return web.json_response(public(devices[did]))
@@ -250,6 +282,14 @@ async def api_set_slot(r: web.Request) -> web.Response:
             raise web.HTTPBadRequest(text="Nguồn nội dung không hỗ trợ")
         iv = int(b.get("interval_min") or 0)
         b["interval_min"] = 0 if iv <= 0 else max(iv, MIN_INTERVAL)
+        if b["type"] == "photos":                       # đổi ảnh mỗi 1–24 giờ
+            b["hours"] = min(24, max(1, int(b.get("hours") or 24)))
+            b["interval_min"] = b["hours"] * 60
+            b["album"] = [Path(str(n)).name for n in (b.get("album") or [])][:500]
+            b["order"] = "random" if b.get("order") == "random" else "seq"
+            old = dev["slots"].get(slot) or {}
+            if "current" not in b and old.get("type") == "photos":
+                b["current"] = old.get("current")
         dev["slots"][slot] = b
     save()
     return web.json_response(public(dev))
@@ -276,9 +316,58 @@ async def api_send(r: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+def nrf_test_image(dev: dict):
+    """Ảnh thử để xác định hướng và màu: chữ TRÊN-TRÁI ở góc trên trái, khối đỏ bên phải, mũi tên chỉ lên."""
+    m = dev["model"]
+    w, h = m["width"], m["height"]
+    img, d = render.new_canvas(w, h)
+    d.rectangle([0, 0, w - 1, h - 1], outline=render.BLACK, width=2)
+    d.text((6, 4), "TRÊN-TRÁI", font=render.font(18, "bold"), fill=render.BLACK)
+    rw = w // 4
+    d.rectangle([w - rw - 4, 4, w - 5, h - 5], fill=render.RED if m["colors"] >= 3 else render.BLACK)
+    d.text((w - rw + 4, h // 2 - 10), "ĐỎ", font=render.font(18, "bold"), fill=render.WHITE)
+    cx = (w - rw) // 2
+    d.polygon([(cx, 30), (cx - 14, 50), (cx + 14, 50)], fill=render.BLACK)
+    d.rectangle([cx - 4, 50, cx + 4, 74], fill=render.BLACK)
+    c = dev.get("calib") or {}
+    d.text((6, h - 24), f"xoay {c.get('rotate')} · đỏ đảo {'có' if c.get('red_invert') else 'không'}", font=render.font(13), fill=render.BLACK)
+    return render.quantize(img, use_red=m["colors"] >= 3, dither=False)
+
+
+async def nrf_action(dev: dict, kind: str, b: dict) -> web.Response:
+    if kind == "status":
+        async def work(s): return None
+        await run_job(dev, "Kiểm tra màn NRF_EPD", work)
+    elif kind == "calib":                                 # hiệu chỉnh hướng và lớp đỏ, không cần kết nối
+        c = dev.setdefault("calib", nrfepd.default_calib(dev["model"]))
+        if "rotate" in b:
+            c["rotate"] = int(b["rotate"]) % 360 // 90 * 90
+        if "red_invert" in b:
+            c["red_invert"] = bool(b["red_invert"])
+        if "x_offset" in b:
+            c["x_offset"] = max(0, min(16, int(b["x_offset"] or 0)))
+        if b.get("flags") in ("auto", "nibble", "bits"):
+            c["flags"] = b["flags"]
+        dev.get("sent", {}).clear()                       # đổi hiệu chỉnh thì lần sau gửi lại
+        save()
+    elif kind == "test":
+        q = await asyncio.to_thread(nrf_test_image, dev)
+        calib = dev.setdefault("calib", nrfepd.default_calib(dev["model"]))
+        black, red = nrfepd.encode(q, dev["model"], calib)
+
+        async def work(s):
+            await s.display(black, red, calib.get("flags", "auto"), lambda st, fr: jobs[dev["id"]].update(step=st, progress=fr))
+        await run_job(dev, "Vẽ ảnh thử", work)
+    else:
+        raise web.HTTPBadRequest(text="Màn NRF_EPD chỉ có một màn hình: không có đặt giờ, chuyển ô hay thời lượng xoay vòng")
+    return web.json_response(public(dev))
+
+
 async def api_action(r: web.Request) -> web.Response:
     dev, b = dev_or_404(r), await r.json()
     kind = b.get("kind")
+    if dev["model"].get("kind") == "nrf_epd":
+        return await nrf_action(dev, kind, b)
     if kind == "status":
         async def work(s): return None
         title = "Đọc trạng thái"
@@ -349,6 +438,10 @@ async def api_upload_image(r: web.Request) -> web.Response:
     if Path(name).suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".heic", ".heif"}:
         raise web.HTTPBadRequest(text="Chỉ nhận file ảnh")
     sources.IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    stem, ext, n = Path(name).stem, Path(name).suffix, 1
+    while (sources.IMAGE_DIR / name).exists():          # trùng tên thì thêm số, không ghi đè ảnh cũ
+        n += 1
+        name = f"{stem}-{n}{ext}"
     dest, size = sources.IMAGE_DIR / name, 0
     with dest.open("wb") as f:
         while chunk := await part.read_chunk():
@@ -358,6 +451,94 @@ async def api_upload_image(r: web.Request) -> web.Response:
                 raise web.HTTPRequestEntityTooLarge(max_size=30 * 1024 * 1024, actual_size=size)
             f.write(chunk)
     return web.json_response({"file": name})
+
+
+def _photo_name(r: web.Request) -> str:
+    name = Path(r.match_info["name"]).name
+    if not (sources.IMAGE_DIR / name).is_file():
+        raise web.HTTPNotFound(text="Không có ảnh này")
+    return name
+
+
+def _size_of(b) -> tuple[int, int, int]:
+    dev = devices.get(str(b.get("device") or ""))
+    if dev:
+        m = dev["model"]
+        return m["width"], m["height"], m["colors"]
+    return min(800, max(64, int(b.get("width") or 400))), min(600, max(64, int(b.get("height") or 300))), 3 if str(b.get("colors", 3)) != "2" else 2
+
+
+async def api_photo_preview(r: web.Request) -> web.Response:
+    """Xem trước ảnh đã chỉnh. POST {name, edit?, device? | width, height, colors}; GET ?device=&w=&h= dùng chỉnh sửa đã lưu."""
+    if r.method == "POST":
+        b = await r.json()
+        name, edit = Path(str(b.get("name") or "")).name, b.get("edit")
+    else:
+        b = {"device": r.query.get("device"), "width": r.query.get("w"), "height": r.query.get("h")}
+        name, edit = _photo_name(r), None
+    w, h, colors = _size_of(b)
+    try:
+        q = await asyncio.to_thread(photos.render, name, w, h, colors, edit)
+    except Exception as e:      # noqa: BLE001
+        raise web.HTTPBadRequest(text=str(e))
+    return web.Response(body=render.preview_png(q), content_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+async def api_photo_get(r: web.Request) -> web.Response:
+    name = _photo_name(r)
+    return web.json_response({"name": name, "edit": photos.get(name) or photos.clean({})})
+
+
+async def api_photo_put(r: web.Request) -> web.Response:
+    name = _photo_name(r)
+    return web.json_response({"name": name, "edit": photos.put(name, (await r.json()).get("edit") or {})})
+
+
+async def api_photo_delete(r: web.Request) -> web.Response:
+    name = _photo_name(r)
+    for dev in devices.values():
+        for slot, cfg in list(dev.get("slots", {}).items()):
+            if cfg.get("type") == "image" and cfg.get("file") == name:
+                raise web.HTTPConflict(text=f"Ảnh đang dùng ở {dev['label']} Slot {slot}; đổi nội dung ô đó trước")
+            if cfg.get("type") == "photos" and name in (cfg.get("album") or []):
+                cfg["album"].remove(name)
+    photos.remove(name)
+    save()
+    return web.json_response({"ok": True})
+
+
+async def api_photo_blank(r: web.Request) -> web.Response:
+    b = await r.json() if r.can_read_body else {}
+    return web.json_response({"file": photos.blank_page(str(b.get("color") or "white"))})
+
+
+async def api_photo_original(r: web.Request) -> web.Response:
+    """Ảnh gốc thu nhỏ (cho khung chọn vùng cắt)."""
+    name = _photo_name(r)
+
+    def make() -> bytes:
+        import io
+        img = photos._source(sources.IMAGE_DIR / name).copy()
+        img.thumbnail((900, 900))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=82)
+        return buf.getvalue()
+    return web.Response(body=await asyncio.to_thread(make), content_type="image/jpeg")
+
+
+async def api_slot_next(r: web.Request) -> web.Response:
+    """Bộ ảnh: chuyển sang ảnh tiếp theo và gửi ngay."""
+    dev, slot = dev_or_404(r), slot_of(r)
+    cfg = dev.get("slots", {}).get(slot)
+    if not cfg or cfg.get("type") != "photos":
+        raise web.HTTPBadRequest(text="Ô này không phải bộ ảnh")
+    try:
+        name = photos.advance(cfg)
+    except FileNotFoundError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    save()
+    asyncio.create_task(_safe(send_slot(dev, slot, show=True)))
+    return web.json_response({"current": name})
 
 
 async def api_import_prices(r: web.Request) -> web.Response:
@@ -570,7 +751,7 @@ async def api_set_logo(r: web.Request) -> web.Response:
 
     mode: "auto" (tự chọn theo tên), "none" (không hiện), hoặc id biểu tượng trong /api/icons.
     """
-    from . import design, icons
+    from . import nrfepd, photos, design, icons
     body = await r.json()
     mode = body.get("mode")
     if mode and mode not in ("auto", "none") and mode not in icons.ICONS:
@@ -600,7 +781,7 @@ async def api_logo(r: web.Request) -> web.Response:
 
 
 async def api_icon(r: web.Request) -> web.Response:
-    from . import design, icons
+    from . import nrfepd, photos, design, icons
     if r.match_info["id"] not in icons.ICONS:
         raise web.HTTPNotFound()
     return _png(icons.render(r.match_info["id"]))
@@ -641,6 +822,14 @@ def main() -> None:
         web.post("/api/devices/{id}/slots/{slot}/send", api_send),
         web.post("/api/devices/{id}/action", api_action),
         web.post("/api/images", api_upload_image),
+        web.post("/api/photos/preview", api_photo_preview),
+        web.post("/api/photos/blank", api_photo_blank),
+        web.get("/api/photos/{name}/preview.png", api_photo_preview),
+        web.get("/api/photos/{name}/original.jpg", api_photo_original),
+        web.get("/api/photos/{name}", api_photo_get),
+        web.put("/api/photos/{name}", api_photo_put),
+        web.delete("/api/photos/{name}", api_photo_delete),
+        web.post("/api/devices/{id}/slots/{slot}/next", api_slot_next),
         web.post("/api/prices/import", api_import_prices),
         web.post("/api/logos", api_upload_logo),
         web.get("/api/logos/{slug}.png", api_logo),

@@ -60,6 +60,18 @@ Biểu tượng nhóm hàng và logo nhãn hàng quản lý ở nhãn **Nhóm h�
 
 Nút **Khoá hiển thị ô này** trong từng ô: thiết bị chỉ hiện ô đó (các màn khác tắt khỏi vòng xoay), lịch tự cập nhật vẫn chạy nhưng không chuyển sang ô khác. **Bỏ khoá** trả thời lượng về như trước khi khoá. **Gửi ngay** luôn chuyển sang ô vừa gửi; nếu thiết bị rớt kết nối lúc vẽ lại, ứng dụng kết nối lại để chuyển.
 
+### Nhãn Ảnh cá nhân
+
+- Tải nhiều ảnh cùng lúc (kéo thả, nhận cả HEIC của iPhone), hoặc "Tạo trang chữ" nền trắng/đen/đỏ.
+- Chỉnh ảnh: lấp đầy hoặc vừa khung, phóng to và chọn vùng, xoay, lật, sáng, tương phản, độ nét, đen/trắng/đỏ hoặc đen/trắng, khuếch tán, viền khung.
+- Chèn nhiều dòng chữ: phông có đủ dấu tiếng Việt, cỡ, đậm, nghiêng, gạch chân, in hoa, màu chữ, viền chữ, nền chữ, căn lề, vị trí (bấm lên ảnh xem trước để đặt), độ rộng khung, giãn dòng, các kiểu dựng sẵn.
+- Xem trước đúng như màn eink sẽ hiện; chỉnh sửa tự lưu, ảnh gốc giữ nguyên.
+- "Gửi ngay" một ảnh lên một ô, hoặc lập **Bộ ảnh xoay vòng** cho một ô: đổi ảnh mỗi 1–24 giờ, lần lượt hoặc ngẫu nhiên.
+
+### Màn EPD-nRF5 (NRF_EPD_xxxx, ví dụ nhãn giá 2.13 inch)
+
+Quét tìm thiết bị nhận cả màn chạy firmware mã nguồn mở EPD-nRF5. Màn này chỉ có một màn hình (không có ô nhớ, đặt giờ hay xoay vòng): nội dung của ô được vẽ thẳng lên màn. "Kiểm tra" đọc cấu hình (mã màn, kích thước gói); phần "Hiệu chỉnh" chỉnh xoay ảnh, đảo lớp đỏ, lệch ngang và có "Vẽ ảnh thử" để dò hướng. Ứng dụng chỉ dùng các lệnh khởi tạo, ghi ảnh và vẽ lại; không đổi chân nối, cấu hình hay firmware.
+
 ### Nhãn Thiết kế thẻ giá
 
 Mẫu thẻ giá chỉnh được: dải tiêu đề, biểu tượng nhóm, cỡ chữ, dòng phụ, ô nổi bật, giá cũ gạch ngang, kiểu và màu giá, đơn vị tiền, ghi chú VAT, dòng chân thẻ, mã QR link sản phẩm, viền. Xem trước ngay với sản phẩm thật và cỡ màn 4,2" hoặc 2,13". Có 4 mẫu dựng sẵn; mỗi ô "Bảng giá sản phẩm" chọn một mẫu.

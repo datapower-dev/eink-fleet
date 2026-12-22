@@ -6,7 +6,7 @@ from typing import Awaitable, Callable
 
 from bleak import BleakClient, BleakScanner
 
-from . import protocol as P
+from . import nrfepd, protocol as P
 
 Progress = Callable[[str, float], None]
 
@@ -18,6 +18,8 @@ async def scan(timeout: float = 6.0) -> list[dict]:
         name = adv.local_name or dev.name or ""
         if name.upper().startswith(P.NAME_PREFIXES):
             out.append({"address": dev.address.upper(), "name": name, "rssi": adv.rssi, **P.parse_model(name)})
+        elif nrfepd.is_nrf(name, adv.service_uuids):            # màn EPD-nRF5 (ví dụ nhãn giá 2.13 inch)
+            out.append({"address": dev.address.upper(), "name": name, "rssi": adv.rssi, **nrfepd.model_for(0x02)})
     return sorted(out, key=lambda d: -d["rssi"])
 
 
@@ -65,7 +67,7 @@ class Session:
             return False
 
 
-async def run(address: str, job: Callable[[Session], Awaitable], progress: Progress | None = None, attempts: int = 3):
+async def run(address: str, job: Callable[[Session], Awaitable], progress: Progress | None = None, attempts: int = 3, kind: str = ""):
     """Tìm thiết bị, kết nối, bắt tay rồi chạy job(session). Thử lại khi kết nối trượt."""
     last: Exception | None = None
     for n in range(attempts):
@@ -80,7 +82,7 @@ async def run(address: str, job: Callable[[Session], Awaitable], progress: Progr
             client = BleakClient(dev, timeout=20.0)
             await client.connect()
             try:
-                s = Session(client)
+                s = nrfepd.Session(client) if kind == "nrf_epd" else Session(client)
                 await s.handshake()
                 result = await job(s)
             finally:
