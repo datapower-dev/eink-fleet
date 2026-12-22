@@ -68,6 +68,10 @@ Nút **Khoá hiển thị ô này** trong từng ô: thiết bị chỉ hiện �
 - Xem trước đúng như màn eink sẽ hiện; chỉnh sửa tự lưu, ảnh gốc giữ nguyên.
 - "Gửi ngay" một ảnh lên một ô, hoặc lập **Bộ ảnh xoay vòng** cho một ô: đổi ảnh mỗi 1–24 giờ, lần lượt hoặc ngẫu nhiên.
 
+### Mẫu thẻ giá cho màn 2.13 inch
+
+Nhãn Thiết kế thẻ giá chia mẫu theo khổ màn. Bốn mẫu dựng sẵn cho màn 2.13 inch (250×122): Gọn, Giá lớn, Khuyến mãi, Có mã QR (mã QR gần hết chiều cao thẻ để quét được). Trường "Dành cho màn" quyết định khổ xem trước. Trên màn nhỏ chữ phụ tối thiểu 11 điểm, tên dài tự cắt kèm dấu ….
+
 ### Màn EPD-nRF5 (NRF_EPD_xxxx, ví dụ nhãn giá 2.13 inch)
 
 Quét tìm thiết bị nhận cả màn chạy firmware mã nguồn mở EPD-nRF5. Màn này chỉ có một màn hình (không có ô nhớ, đặt giờ hay xoay vòng): nội dung của ô được vẽ thẳng lên màn. "Kiểm tra" đọc cấu hình (mã màn, kích thước gói); phần "Hiệu chỉnh" chỉnh xoay ảnh, đảo lớp đỏ, lệch ngang và có "Vẽ ảnh thử" để dò hướng. Ứng dụng chỉ dùng các lệnh khởi tạo, ghi ảnh và vẽ lại; không đổi chân nối, cấu hình hay firmware.

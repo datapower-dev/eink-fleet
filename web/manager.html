@@ -829,6 +829,7 @@ $('#btnWCheck').onclick = async () => { try { await api('POST', '/api/price-web/
 // ---------- Thiết kế thẻ giá ----------
 const TLABEL = {
   name: ['Tên mẫu', 'text'],
+  screen: ['Dành cho màn', { '42': '4,2 inch (400×300)', '213': '2,13 inch (250×122)' }],
   _h: 'Tiêu đề',
   header: ['Kiểu dải tiêu đề', { black: 'Nền đen', red: 'Nền đỏ', line: 'Gạch chân', none: 'Không có' }],
   header_left: ['Chữ bên trái', { brand: 'Nhãn hàng', group: 'Nhóm hàng', custom: 'Chữ tự đặt', none: 'Không' }],
@@ -890,7 +891,8 @@ function renderDesignList(force) {
   if (!force && key === tListKey) return;
   tListKey = key;
   if (!state.templates[tCur]) tCur = 'default';
-  $('#tSel').innerHTML = Object.entries(state.templates).map(([k, v]) => `<option value="${k}" ${k === tCur ? 'selected' : ''}>${esc(v.name)}${state.presets.includes(k) ? ' (dựng sẵn)' : ''}</option>`).join('');
+  const tOpt = ([k, v]) => `<option value="${k}" ${k === tCur ? 'selected' : ''}>${esc(v.name)}${state.presets.includes(k) ? ' (dựng sẵn)' : ''}</option>`, tAll = Object.entries(state.templates);
+  $('#tSel').innerHTML = `<optgroup label="Màn 4,2 inch">${tAll.filter(([, v]) => v.screen !== '213').map(tOpt).join('')}</optgroup><optgroup label="Màn 2,13 inch">${tAll.filter(([, v]) => v.screen === '213').map(tOpt).join('')}</optgroup>`;
   const cur = $('#tCode').value;
   $('#tCode').innerHTML = (Object.keys(state.prices).length ? '' : '<option value="">(sản phẩm mẫu)</option>') + Object.entries(state.prices).map(([c, p]) => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(c)} — ${esc(p.name.slice(0, 40))}</option>`).join('');
   if (!tBuilt || force) { buildForm(state.templates[tCur]); tBuilt = true; previewDesign(); }
@@ -912,7 +914,9 @@ $('#tForm').addEventListener('input', e => {
 });
 $('#tForm').addEventListener('change', () => { syncHeaderText(); clearTimeout(tTimer); tTimer = setTimeout(previewDesign, 100); });
 $('#tCode').onchange = previewDesign; $('#tSize').onchange = previewDesign;
-$('#tSel').onchange = () => { tCur = $('#tSel').value; buildForm(state.templates[tCur]); previewDesign(); renderDesignList(true); };
+function tSizeFor(tpl) { $('#tSize').value = (tpl && tpl.screen === '213') ? '250x122' : '400x300'; }
+$('#tSel').onchange = () => { tCur = $('#tSel').value; buildForm(state.templates[tCur]); tSizeFor(state.templates[tCur]); previewDesign(); renderDesignList(true); };
+$('#tForm').addEventListener('change', e => { if (e.target.dataset && e.target.dataset.t === 'screen') { tSizeFor({ screen: e.target.value }); previewDesign(); } });
 async function saveTpl() { await api('PUT', '/api/templates/' + tCur, formTpl()); await refresh(); renderDesignList(true); toast('Đã lưu mẫu ' + formTpl().name); }
 $('#btnTSave').onclick = () => saveTpl().catch(() => {});
 $('#btnTPush').onclick = async () => { try { await saveTpl(); $('#btnPush').click(); } catch {} };

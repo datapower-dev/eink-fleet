@@ -38,6 +38,7 @@ SCHEMA = {
     "show_code": (bool, True, None),
     "qr": (str, "none", ("none", "right", "left")),      # mã QR của link sản phẩm, đặt ở đáy thẻ
     "border": (bool, False, None),
+    "screen": (str, "42", ("42", "213")),                  # khổ màn mẫu được thiết kế cho (để xem trước và gợi ý)
 }
 DEFAULT = {k: v[1] for k, v in SCHEMA.items()}
 
@@ -55,6 +56,17 @@ PRESETS = {
                      footer_text="Giá áp dụng từ 15/12", border=True),
     "qr": dict(DEFAULT, name="Có mã QR link sản phẩm", logo="right", name_lines=2, qr="right", vat_note="short",
                price_size=52, show_code=False),
+    # Mẫu cho màn 2.13 inch (250×122). Cỡ chữ vẫn tính theo màn 4.2 inch; màn 2.13 inch co lại khoảng 0,4 lần.
+    "213-gon": dict(DEFAULT, name="2.13\" – Gọn", screen="213", logo="none", name_size=40, name_lines=2,
+                    price_size=72, vat_note="short"),
+    "213-gia-lon": dict(DEFAULT, name="2.13\" – Giá lớn", screen="213", header="none", logo="none", name_size=50, name_lines=2,
+                        warranty=False, price_size=90, price_align="center", vat_note="short", show_code=False),
+    "213-khuyen-mai": dict(DEFAULT, name="2.13\" – Khuyến mãi", screen="213", header="red", header_left="custom",
+                           header_text="KHUYẾN MÃI", header_right="sku", logo="none", name_size=42, name_lines=2,
+                           old_price_field="Giá cũ", price_style="box", price_size=84, price_align="center",
+                           vat_note="none", show_code=False, border=True),
+    "213-qr": dict(DEFAULT, name="2.13\" – Có mã QR", screen="213", logo="none", name_size=38, name_lines=2, warranty=False,
+                   qr="right", price_size=80, vat_note="short", show_code=False),
 }
 
 
@@ -200,12 +212,13 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
         qr = qrcode.QRCode(border=1, box_size=1, error_correction=qrcode.constants.ERROR_CORRECT_L)
         qr.add_data(url)
         qr.make(fit=True)
-        side = S(92)
+        side = S(92) if k >= 0.7 else min(h - top - S(12), w // 3)     # màn nhỏ: QR gần hết chiều cao để quét được
         qi = qr.make_image(fill_color="black", back_color="white").convert("RGB")
         qi = qi.resize((side // qi.size[0] * qi.size[0] or side, side // qi.size[0] * qi.size[0] or side), Image.NEAREST)
         qx = w - pad - qi.size[0] if tpl["qr"] == "right" else pad
         img.paste(qi, (qx, h - S(6) - qi.size[1]))
         qr_w = qi.size[0] + S(10)
+    tall_qr = qr_w and k < 0.7
     qr_left = qr_w if tpl["qr"] == "left" else 0
     qr_right = qr_w if tpl["qr"] == "right" else 0
 
@@ -263,14 +276,18 @@ def draw(item: dict | None, tpl: dict, w: int, h: int, colors: int, code: str) -
             digits = re.sub(r"[^\d]", "", old)
             old_s = prices.money(int(digits), tpl["currency"]) if digits else old
             ow = d.textlength(old_s, font=f_w)
-            d.text((w - pad - ow, y), old_s, font=f_w, fill=BLACK)
-            d.line([w - pad - ow, y + S(12), w - pad, y + S(12)], fill=BLACK, width=2)
+            ox = w - pad - (qr_right if tall_qr else 0) - ow
+            d.text((ox, y), old_s, font=f_w, fill=BLACK)
+            d.line([ox, y + max(S(12), 7), ox + ow, y + max(S(12), 7)], fill=BLACK, width=2)
         y -= S(4)
-    d.line([pad, y, w - pad, y], fill=BLACK, width=1)
+    d.line([pad + (qr_left if tall_qr else 0), y, w - pad - (qr_right if tall_qr else 0), y], fill=BLACK, width=1)
     bottom = y - S(6)
 
     # ---- Phần giữa: logo, tên, dòng phụ, ô nổi bật
     name_x, name_w = pad, w - 2 * pad
+    if tall_qr:                                                # QR cao chiếm cả cột: tên không lấn sang
+        name_w -= qr_w
+        name_x += qr_left
     lg = prices.logo_image(item) if tpl["logo"] != "none" else None
     if lg:
         bw = S(tpl["logo_size"])
