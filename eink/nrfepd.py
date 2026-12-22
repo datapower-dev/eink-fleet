@@ -52,7 +52,8 @@ def model_for(model_id: int | None = 0x02, rle: bool = False) -> dict:
 
 
 def default_calib(model: dict) -> dict:
-    return {"rotate": model.get("rotate", 90), "red_invert": False, "x_offset": 0, "flags": "auto"}
+    # Màn 2.13" (SSD1619, bộ nhớ 128×250): lớp đỏ dùng bit 0 = đỏ (đã thử trên NRF_EPD_C284)
+    return {"rotate": model.get("rotate", 90), "red_invert": list(model.get("ram") or []) == [128, 250], "x_offset": 0, "flags": "auto"}
 
 
 def encode(q: Image.Image, model: dict, calib: dict) -> tuple[bytes, bytes | None]:
