@@ -309,7 +309,8 @@ function slotHtml(d, n) {
   const sent = (d.sent || {})[n];
   const opts = ['<option value="">(trống)</option>'].concat(Object.entries(state.sources).map(([k, v]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${esc(v)}</option>`)).join('');
   const imgs = state.images.map(f => `<option ${c.file === f ? 'selected' : ''}>${esc(f)}</option>`).join('');
-  const prev = c.type ? `<img src="/api/devices/${d.id}/slots/${n}/preview.png?t=${Date.now()}" alt="Xem trước">` : '<div class="empty">Chưa gán nội dung</div>';
+  const ar = `aspect-ratio:${d.model.width}/${d.model.height};max-width:${d.model.width * 2}px`;          // đúng tỉ lệ từng loại màn
+  const prev = c.type ? `<img src="/api/devices/${d.id}/slots/${n}/preview.png?t=${Date.now()}" alt="Xem trước" style="${ar}">` : `<div class="empty" style="${ar}">Chưa gán nội dung</div>`;
   return `<div class="slot" data-slot="${n}">
     <h3><span>${d.model.kind === 'nrf_epd' ? 'Nội dung màn hình' : 'Slot ' + n}</span><span class="meta">${sent ? 'gửi lúc ' + new Date(sent.time * 1000).toLocaleString('vi-VN') : 'chưa gửi'}</span></h3>
     ${prev}
